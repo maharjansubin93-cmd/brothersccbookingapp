@@ -1,0 +1,150 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { q } from '@/lib/db';
+import { requireUser } from '@/lib/auth';
+import { config, integrations } from '@/lib/config';
+import { money, fmtDateTime, toLocalInput, displayPhone, bookingRef } from '@/lib/format';
+import { loadBooking } from '@/lib/messaging';
+import { payLink } from '@/lib/templates';
+import { Flash, PayBadge, BookingStatus } from '@/components/ui';
+import BookingFields from '@/components/BookingFields';
+import ConfirmButton from '@/components/ConfirmButton';
+import {
+  updateBooking, setBookingStatus, sendBookingMsg, markBookingPaid, markBookingUnpaid, deleteBooking,
+} from '../../actions';
+
+function SendButtons({ id, kind, label }) {
+  return (
+    <form action={sendBookingMsg} className="row">
+      <input type="hidden" name="id" value={id} /><input type="hidden" name="kind" value={kind} />
+      <select name="channels" defaultValue="both" style={{ width: 130 }}>
+        <option value="both">SMS + email</option><option value="sms">SMS only</option><option value="email">Email only</option>
+      </select>
+      <button className="btn ghost sm">{label}</button>
+    </form>
+  );
+}
+
+export default async function BookingPage({ params, searchParams }) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const user = await requireUser();
+  const b = await loadBooking(parseInt(id, 10) || 0);
+  if (!b) notFound();
+  const [services, staff, messages] = await Promise.all([
+    q(`SELECT * FROM services WHERE is_active OR id = $1 ORDER BY name`, [b.service_id || 0]),
+    q(`SELECT id, name FROM users WHERE is_active OR id = $1 ORDER BY name`, [b.staff_id || 0]),
+    q(`SELECT * FROM messages WHERE booking_id = $1 ORDER BY created_at DESC`, [b.id]),
+  ]);
+
+  const fromAds = b.gclid || b.customer_source === 'google_ads';
+  const gads = !fromAds ? 'Not a Google Ads lead'
+    : b.gads_uploaded_at ? `Sent to Google Ads ${fmtDateTime(b.gads_uploaded_at)}`
+    : b.gads_error ? `Google Ads error: ${b.gads_error}`
+    : integrations.googleAds() ? `Will be sent to Google Ads when ${config.googleAds.trigger === 'booked' ? 'booked' : 'paid'}`
+    : 'Google Ads not connected yet';
+
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <div className="sub"><Link href="/bookings">← Bookings</Link> · {bookingRef(b.id)}</div>
+          <h1>{b.service_name || 'Booking'} · {fmtDateTime(b.starts_at)}</h1>
+          <div className="row"><BookingStatus s={b.status} /><PayBadge b={b} /><strong>{money(b.price_cents)}</strong></div>
+        </div>
+        <div className="row">
+          {b.status !== 'completed' && (
+            <form action={setBookingStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="completed" /><button className="btn">Mark job done</button></form>
+          )}
+          {b.status !== 'scheduled' && (
+            <form action={setBookingStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="scheduled" /><button className="btn grey">Back to scheduled</button></form>
+          )}
+          {b.status !== 'cancelled' && (
+            <form action={setBookingStatus}><input type="hidden" name="id" value={b.id} /><input type="hidden" name="status" value="cancelled" />
+              <ConfirmButton message="Cancel this booking? No more reminders will be sent." className="btn danger">Cancel booking</ConfirmButton></form>
+          )}
+        </div>
+      </div>
+      <Flash sp={sp} />
+
+      <div className="split">
+        <div className="stack">
+          <div className="card">
+            <h2>Customer</h2>
+            <p><Link href={`/leads/${b.customer_id}`}><strong>{b.customer_name}</strong></Link></p>
+            <p className="sub">{displayPhone(b.customer_phone) || 'no mobile'} · {b.customer_email || 'no email'}</p>
+            <p className="sub">{b.address || 'no address'}</p>
+          </div>
+
+          <div className="card">
+            <h2>Payment</h2>
+            {b.payment_status === 'paid' ? (
+              <div className="row between">
+                <p>Paid {fmtDateTime(b.paid_at)} by {b.payment_method?.replace('_', ' ')}.</p>
+                {user.role === 'admin' && <form action={markBookingUnpaid}><input type="hidden" name="id" value={b.id} /><button className="btn grey sm">Undo</button></form>}
+              </div>
+            ) : (
+              <>
+                <p className="sub">Customer payment page (card + bank details):</p>
+                <p><code>{payLink(b)}</code></p>
+                <div style={{ margin: '12px 0' }}><SendButtons id={b.id} kind="payment_request" label="Send payment request" /></div>
+                <p className="sub">
+                  Card payments mark themselves paid. For a bank transfer, check your bank for reference <strong>{bookingRef(b.id)}</strong>, then:
+                </p>
+                <form action={markBookingPaid} className="row">
+                  <input type="hidden" name="id" value={b.id} />
+                  <select name="method" defaultValue="bank_transfer" style={{ width: 160 }}>
+                    <option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="card">Card (in person)</option>
+                  </select>
+                  <label className="check"><input type="checkbox" name="notify" defaultChecked /> Send receipt</label>
+                  <button className="btn">Mark paid</button>
+                </form>
+              </>
+            )}
+            <p className="sub" style={{ marginTop: 12 }}>🎯 {gads}</p>
+          </div>
+
+          <div className="card">
+            <h2>Messages</h2>
+            <div className="stack" style={{ gap: 8, marginBottom: 12 }}>
+              <SendButtons id={b.id} kind="confirmation" label="Resend confirmation" />
+              <SendButtons id={b.id} kind="reminder_24h" label="Send reminder now" />
+            </div>
+            <p className="sub">
+              Automatic reminders: 24 hr {b.reminder_24h_sent_at ? `sent ${fmtDateTime(b.reminder_24h_sent_at)}` : 'pending'} ·
+              2 hr {b.reminder_2h_sent_at ? `sent ${fmtDateTime(b.reminder_2h_sent_at)}` : 'pending'}
+            </p>
+            <div className="list">
+              {messages.map((m) => (
+                <div key={m.id}>
+                  <div className="row between">
+                    <strong>{m.channel.toUpperCase()} · {(m.kind || '').replace(/_/g, ' ')}</strong>
+                    <span className={m.status === 'failed' ? 'badge red' : 'sub'}>{m.status === 'failed' ? 'Failed' : fmtDateTime(m.created_at)}</span>
+                  </div>
+                  {m.error && <div className="sub" style={{ color: 'var(--red)' }}>{m.error}</div>}
+                </div>
+              ))}
+              {!messages.length && <div className="empty">Nothing sent yet.</div>}
+            </div>
+          </div>
+        </div>
+
+        <div className="stack">
+          <form action={updateBooking} className="card">
+            <h2>Edit booking</h2>
+            <input type="hidden" name="id" value={b.id} />
+            <BookingFields services={services} staff={staff} d={{
+              service_id: b.service_id, staff_id: b.staff_id, starts_at: toLocalInput(b.starts_at),
+              duration: b.duration_minutes, price: (b.price_cents / 100).toFixed(2), address: b.address, notes: b.notes,
+            }} />
+            <button className="btn">Save changes</button>
+          </form>
+          {user.role === 'admin' && (
+            <form action={deleteBooking}><input type="hidden" name="id" value={b.id} />
+              <ConfirmButton message="Delete this booking permanently?">Delete booking</ConfirmButton></form>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
