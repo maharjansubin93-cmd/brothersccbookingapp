@@ -9,7 +9,7 @@ import { requireUser, requireAdmin } from '@/lib/auth';
 import { SESSION_COOKIE } from '@/lib/session';
 import { config } from '@/lib/config';
 import { dollarsToCents, LEAD_STATUSES, SOURCE_KEYS } from '@/lib/format';
-import { sendSms, sendEmail, sendBookingMessage, sendTechnicianMessage } from '@/lib/messaging';
+import { sendSms, sendEmail, sendBookingMessage, sendTechnicianMessage, sendQuote } from '@/lib/messaging';
 import { markPaid } from '@/lib/payments';
 import { saveBooking, ClashError } from '@/lib/bookings';
 import { saveSettings, deleteSetting } from '@/lib/settings';
@@ -37,35 +37,87 @@ export async function logout() {
 
 /* ---------- Leads / customers ---------- */
 
+// All the lead + quote fields from the lead form.
+async function leadFields(fd) {
+  const quote = s(fd, 'quote_price');
+  return {
+    name: s(fd, 'name'),
+    phone: s(fd, 'phone') || null,
+    email: s(fd, 'email') || null,
+    address: s(fd, 'address') || null,
+    source: SOURCE_KEYS.includes(s(fd, 'source')) ? s(fd, 'source') : null,
+    campaign: s(fd, 'campaign') || null,
+    service_id: n(fd, 'service_id'),
+    quote_cents: quote ? dollarsToCents(quote) : null,
+    quote_minutes: n(fd, 'quote_minutes'),
+    property_type: s(fd, 'property_type') || null,
+    job_details: s(fd, 'job_details') || null,
+    access_notes: s(fd, 'access_notes') || null,
+    preferred_time: s(fd, 'preferred_time') || null,
+    notes: s(fd, 'notes') || null,
+    assigned_to: n(fd, 'assigned_to'),
+  };
+}
+
 export async function createLead(fd) {
   const user = await requireUser();
-  const name = s(fd, 'name');
-  if (!name) go('/leads?new=1', 'err', 'Name is required');
-  const source = s(fd, 'source');
-  if (!SOURCE_KEYS.includes(source)) go('/leads?new=1', 'err', 'Choose where the lead came from');
+  const f = await leadFields(fd);
+  if (!f.name) go('/leads/new', 'err', 'Name is required');
+  if (!f.source) go('/leads/new', 'err', 'Choose where the lead came from');
   const c = await one(
-    `INSERT INTO customers (name, phone, email, address, source, campaign, status, notes, assigned_to)
-     VALUES ($1,$2,$3,$4,$5,$6,'new',$7,$8) RETURNING id`,
-    [name, s(fd, 'phone') || null, s(fd, 'email') || null, s(fd, 'address') || null, source, s(fd, 'campaign') || null,
-     s(fd, 'notes') || null, user.id]
+    `INSERT INTO customers (name, phone, email, address, source, campaign, service_id, quote_cents, quote_minutes, property_type,
+                            job_details, access_notes, preferred_time, notes, assigned_to, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'new') RETURNING id`,
+    [f.name, f.phone, f.email, f.address, f.source, f.campaign, f.service_id, f.quote_cents, f.quote_minutes, f.property_type,
+     f.job_details, f.access_notes, f.preferred_time, f.notes, f.assigned_to ?? user.id]
   );
-  redirect(`/leads/${c.id}?ok=${encodeURIComponent('Lead added')}`);
+  revalidatePath('/leads');
+  const then = s(fd, 'then');
+  if (then === 'book') redirect(`/bookings/new?customer=${c.id}&from=lead`);
+  if (then === 'quote') {
+    const r = summarise(await sendQuote(c.id, ['sms', 'email'], user.id), 'quote');
+    go(`/leads/${c.id}`, r.type, `Lead saved. ${r.msg}`);
+  }
+  go(`/leads/${c.id}`, 'ok', 'Lead saved');
 }
 
 export async function updateLead(fd) {
   await requireUser();
   const id = n(fd, 'id');
+  const f = await leadFields(fd);
+  if (!f.name) go(`/leads/${id}`, 'err', 'Name is required');
   const status = LEAD_STATUSES.some((x) => x.key === s(fd, 'status')) ? s(fd, 'status') : 'new';
-  const source = SOURCE_KEYS.includes(s(fd, 'source')) ? s(fd, 'source') : 'other';
   await q(
-    `UPDATE customers SET name=$2, phone=$3, email=$4, address=$5, source=$6, status=$7, assigned_to=$8, notes=$9,
-            campaign=$10, gclid=$11, updated_at=now()
+    `UPDATE customers SET name=$2, phone=$3, email=$4, address=$5, source=coalesce($6, source), campaign=$7, service_id=$8,
+            quote_cents=$9, quote_minutes=$10, property_type=$11, job_details=$12, access_notes=$13, preferred_time=$14,
+            notes=$15, assigned_to=$16, status=$17, gclid=$18, updated_at=now()
       WHERE id=$1`,
-    [id, s(fd, 'name'), s(fd, 'phone') || null, s(fd, 'email') || null, s(fd, 'address') || null,
-     source, status, n(fd, 'assigned_to'), s(fd, 'notes') || null, s(fd, 'campaign') || null, s(fd, 'gclid') || null]
+    [id, f.name, f.phone, f.email, f.address, f.source, f.campaign, f.service_id, f.quote_cents, f.quote_minutes,
+     f.property_type, f.job_details, f.access_notes, f.preferred_time, f.notes, f.assigned_to, status, s(fd, 'gclid') || null]
   );
   revalidatePath('/leads');
   go(`/leads/${id}`, 'ok', 'Saved');
+}
+
+const chosenChannels = (fd) => (s(fd, 'channels') === 'both' || !s(fd, 'channels') ? ['sms', 'email'] : [s(fd, 'channels')]);
+
+export async function sendQuoteAction(fd) {
+  const user = await requireUser();
+  const id = n(fd, 'customer_id');
+  const c = await one(`SELECT quote_cents FROM customers WHERE id = $1`, [id]);
+  if (!c) go('/leads', 'err', 'Lead not found');
+  if (!c.quote_cents) go(`/leads/${id}`, 'err', 'Add the quoted price under Lead details first, then send the quote');
+  const r = summarise(await sendQuote(id, chosenChannels(fd), user.id), 'quote');
+  go(`/leads/${id}`, r.type, r.msg);
+}
+
+// "Send booking confirmation" button, on the lead page and the booking page.
+export async function sendConfirmationAction(fd) {
+  const user = await requireUser();
+  const id = n(fd, 'id');
+  const back = s(fd, 'back') === 'lead' ? `/leads/${n(fd, 'customer_id')}` : `/bookings/${id}`;
+  const r = summarise(await sendBookingMessage(id, 'confirmation', chosenChannels(fd), user.id), 'booking confirmation');
+  go(back, r.type, r.msg);
 }
 
 export async function setLeadStatus(fd) {
@@ -135,7 +187,7 @@ async function bookingFields(fd) {
 // Keeps what was typed in the form when we have to send the person back with an error.
 function keep(fd, extra = {}) {
   const p = new URLSearchParams();
-  for (const k of ['customer_id', 'service_id', 'technician_id', 'date', 'time', 'duration_minutes', 'price', 'address']) {
+  for (const k of ['customer_id', 'service_id', 'technician_id', 'date', 'time', 'duration_minutes', 'price', 'address', 'from']) {
     const v = s(fd, k);
     if (v) p.set(k === 'customer_id' ? 'customer' : k, v);
   }
@@ -197,7 +249,9 @@ export async function createBooking(fd) {
     if (!r.ok) type = 'err';
   }
   revalidatePath('/bookings');
-  go(`/bookings/${b.id}`, type, notes.join('. '));
+  revalidatePath('/leads');
+  // Booked from a lead → back to the lead, where "Send booking confirmation" is waiting.
+  go(s(fd, 'from') === 'lead' ? `/leads/${customerId}` : `/bookings/${b.id}`, type, notes.join('. '));
 }
 
 export async function updateBooking(fd) {
@@ -394,17 +448,18 @@ export async function saveBookingTimes(fd) {
 
 /* ---------- Message templates ---------- */
 
-const TEMPLATE_KEYS = ['confirmation', 'reminder_24h', 'reminder_2h', 'payment_request', 'payment_received', 'technician_job'];
+const TEMPLATE_KEYS = ['quote', 'confirmation', 'reminder_24h', 'reminder_2h', 'payment_request', 'payment_received', 'technician_job'];
 
 export async function saveTemplate(fd) {
   await requireAdmin();
   const kind = s(fd, 'kind');
   if (!TEMPLATE_KEYS.includes(kind)) go('/settings?tab=templates', 'err', 'Unknown template');
-  const sms = String(fd.get('sms') || '').trim();
+  const clean = (k) => String(fd.get(k) || '').replace(/\r\n?/g, '\n').trim();
+  const sms = clean('sms');
   if (!sms) go(`/settings?tab=templates&t=${kind}`, 'err', 'The SMS text can’t be empty');
   const vals = { [`tpl.${kind}.sms`]: sms.slice(0, 1600) };
-  if (fd.has('subject')) vals[`tpl.${kind}.subject`] = String(fd.get('subject') || '').trim().slice(0, 200);
-  if (fd.has('email')) vals[`tpl.${kind}.email`] = String(fd.get('email') || '').trim().slice(0, 10000);
+  if (fd.has('subject')) vals[`tpl.${kind}.subject`] = clean('subject').slice(0, 200);
+  if (fd.has('email')) vals[`tpl.${kind}.email`] = clean('email').slice(0, 10000);
   await saveSettings(vals);
   go(`/settings?tab=templates&t=${kind}`, 'ok', 'Template saved. It’s used from the next message on.');
 }

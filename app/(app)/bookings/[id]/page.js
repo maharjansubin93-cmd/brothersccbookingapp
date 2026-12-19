@@ -11,7 +11,7 @@ import { Flash, PayBadge, BookingStatus } from '@/components/ui';
 import BookingFields from '@/components/BookingFields';
 import ConfirmButton from '@/components/ConfirmButton';
 import {
-  updateBooking, setBookingStatus, notifyTechnicianAction, sendBookingMsg, markBookingPaid, markBookingUnpaid, deleteBooking,
+  updateBooking, setBookingStatus, notifyTechnicianAction, sendConfirmationAction, sendBookingMsg, markBookingPaid, markBookingUnpaid, deleteBooking,
 } from '../../actions';
 
 function SendButtons({ id, kind, label }) {
@@ -120,8 +120,18 @@ export default async function BookingPage({ params, searchParams }) {
 
           <div className="card">
             <h2>Messages</h2>
+            <form action={sendConfirmationAction} className="row confirmbox">
+              <input type="hidden" name="id" value={b.id} />
+              <div style={{ flex: 1 }}>
+                <strong>Booking confirmation</strong>
+                <div className="sub">{b.confirmation_sent_at ? `✓ Sent ${fmtDateTime(b.confirmation_sent_at)}` : 'Not sent yet'}</div>
+              </div>
+              <select name="channels" defaultValue="both" style={{ width: 130 }}>
+                <option value="both">SMS + email</option><option value="sms">SMS only</option><option value="email">Email only</option>
+              </select>
+              <button className={`btn ${b.confirmation_sent_at ? 'ghost' : ''}`}>{b.confirmation_sent_at ? 'Send again' : 'Send booking confirmation'}</button>
+            </form>
             <div className="stack" style={{ gap: 8, marginBottom: 12 }}>
-              <SendButtons id={b.id} kind="confirmation" label="Resend confirmation" />
               <SendButtons id={b.id} kind="reminder_24h" label="Send reminder now" />
             </div>
             <p className="sub">

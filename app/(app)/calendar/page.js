@@ -9,6 +9,9 @@ const parse = (d) => { const [y, m, day] = d.split('-').map(Number); return new 
 const iso = (dt) => dt.toISOString().slice(0, 10);
 const addDays = (d, n) => { const x = parse(d); x.setUTCDate(x.getUTCDate() + n); return iso(x); };
 const mondayOf = (d) => { const wd = parse(d).getUTCDay() || 7; return addDays(d, 1 - wd); };
+const monthStart = (d) => `${d.slice(0, 7)}-01`;
+const addMonths = (d, n) => { const x = parse(monthStart(d)); x.setUTCMonth(x.getUTCMonth() + n); return iso(x); };
+const monthEnd = (d) => addDays(addMonths(d, 1), -1);
 const label = (d, opts) => parse(d).toLocaleDateString('en-AU', { timeZone: 'UTC', ...opts });
 const toMins = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return h * 60 + (m || 0); };
 const fmt12 = (mins) => { const h = Math.floor(mins / 60), m = mins % 60; return `${((h + 11) % 12) + 1}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`; };
@@ -20,13 +23,15 @@ export default async function CalendarPage({ searchParams }) {
   auth.catch(() => {});
   const sp = await searchParams;
   const today = dayKey(new Date());
-  const view = sp.view === 'day' ? 'day' : 'week';
+  const view = ['day', 'week', 'month'].includes(sp.view) ? sp.view : 'week';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date || '') ? sp.date : today;
   const tech = sp.tech === 'none' ? 'none' : parseInt(sp.tech, 10) || null;
 
-  const from = view === 'week' ? mondayOf(date) : date;
-  const to = view === 'week' ? addDays(from, 6) : date;
-  const days = view === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(from, i)) : [date];
+  // Month view shows whole weeks (Monday to Sunday) around the month.
+  const from = view === 'month' ? mondayOf(monthStart(date)) : view === 'week' ? mondayOf(date) : date;
+  const to = view === 'month' ? addDays(mondayOf(monthEnd(date)), 6) : view === 'week' ? addDays(from, 6) : date;
+  const days = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
 
   const [techs, rows] = await Promise.all([
     q(`SELECT id, name, color, work_start, work_end, work_days FROM technicians WHERE is_active ORDER BY name`),
@@ -50,10 +55,12 @@ export default async function CalendarPage({ searchParams }) {
     for (const [k, v] of [...p.entries()]) if (v === '') p.delete(k);
     return `/calendar?${p}`;
   };
-  const step = view === 'week' ? 7 : 1;
-  const title = view === 'week'
-    ? `${label(from, { day: 'numeric', month: 'short' })} – ${label(to, { day: 'numeric', month: 'short', year: 'numeric' })}`
-    : label(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const prev = view === 'month' ? addMonths(date, -1) : addDays(date, view === 'week' ? -7 : -1);
+  const nextD = view === 'month' ? addMonths(date, 1) : addDays(date, view === 'week' ? 7 : 1);
+  const title = view === 'month' ? label(date, { month: 'long', year: 'numeric' })
+    : view === 'week'
+      ? `${label(from, { day: 'numeric', month: 'short' })} – ${label(to, { day: 'numeric', month: 'short', year: 'numeric' })}`
+      : label(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   await auth;
   return (
@@ -64,10 +71,11 @@ export default async function CalendarPage({ searchParams }) {
           <div className="seg">
             <Link href={link({ view: 'day' })} className={view === 'day' ? 'on' : ''}>Day</Link>
             <Link href={link({ view: 'week' })} className={view === 'week' ? 'on' : ''}>Week</Link>
+            <Link href={link({ view: 'month' })} className={view === 'month' ? 'on' : ''}>Month</Link>
           </div>
-          <Link className="btn grey sm" href={link({ date: addDays(date, -step) })} aria-label="Previous">‹</Link>
+          <Link className="btn grey sm" href={link({ date: prev })} aria-label="Previous">‹</Link>
           <Link className="btn grey sm" href={link({ date: today })}>Today</Link>
-          <Link className="btn grey sm" href={link({ date: addDays(date, step) })} aria-label="Next">›</Link>
+          <Link className="btn grey sm" href={link({ date: nextD })} aria-label="Next">›</Link>
           <form action="/calendar" className="row">
             <input type="hidden" name="view" value={view} />
             {tech && <input type="hidden" name="tech" value={tech} />}
@@ -87,7 +95,9 @@ export default async function CalendarPage({ searchParams }) {
         <Link href={link({ tech: 'none' })} className={tech === 'none' ? 'on' : ''}>Not assigned</Link>
       </div>
 
-      {view === 'week' ? (
+      {view === 'month' ? (
+        <MonthView days={days} rows={rows} month={date.slice(0, 7)} today={today} link={link} tech={tech} />
+      ) : view === 'week' ? (
         <div className="week">
           {days.map((d) => {
             const items = rows.filter((r) => r.day === d);
@@ -108,6 +118,35 @@ export default async function CalendarPage({ searchParams }) {
                  showUnassigned={!tech || tech === 'none'} />
       )}
     </>
+  );
+}
+
+function MonthView({ days, rows, month, today, link, tech }) {
+  const MAX = 3;
+  return (
+    <div className="month">
+      {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="mhead">{d}</div>)}
+      {days.map((d) => {
+        const items = rows.filter((r) => r.day === d);
+        const total = items.reduce((t, b) => t + (b.price_cents || 0), 0);
+        return (
+          <div key={d} className={`mday ${d.slice(0, 7) !== month ? 'other' : ''} ${d === today ? 'today' : ''}`}>
+            <div className="row between">
+              <Link href={link({ view: 'day', date: d })} className="mnum">{Number(d.slice(8))}</Link>
+              {items.length > 0 && <span className="sub" style={{ fontSize: '.7rem' }}>{items.length} · {money(total)}</span>}
+            </div>
+            {items.slice(0, MAX).map((b) => (
+              <Link key={b.id} href={`/bookings/${b.id}`} className="mjob" title={`${b.customer_name} · ${b.service_name || 'Booking'} · ${b.technician_name || 'No technician'}`}>
+                <span className="tdot" style={{ background: b.color || '#9aa3b2' }} />
+                <span className="mtime">{fmt12(b.mins)}</span> {b.customer_name}
+              </Link>
+            ))}
+            {items.length > MAX && <Link href={link({ view: 'day', date: d })} className="mmore">+{items.length - MAX} more</Link>}
+            <Link href={`/bookings/new?date=${d}${tech && tech !== 'none' ? `&technician_id=${tech}` : ''}`} className="madd" title="Book this day">+</Link>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

@@ -1,8 +1,9 @@
 'use client';
 import { useRef, useState } from 'react';
 
-const fill = (text, vals) => String(text || '')
+const fill = (text, vals) => String(text || '').replace(/\r\n?/g, '\n')
   .replace(/\{(\w+)\}/g, (m, k) => (k in vals ? vals[k] : m))
+  .replace(/\(\s*\)/g, '').replace(/[^\S\n]+([.,])/g, '$1')
   .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
 // Standard SMS = 160 characters (153 per part when longer); emoji/special characters = 70 (67 per part).

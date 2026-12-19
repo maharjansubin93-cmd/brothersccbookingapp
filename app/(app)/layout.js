@@ -44,7 +44,7 @@ export default async function AppLayout({ children }) {
             {user.role === 'admin' && <NavLink href="/settings">Settings</NavLink>}
           </nav>
           <div className="navactions">
-            <Link href="/leads?new=1" className="btn ghost">+ Lead</Link>
+            <Link href="/leads/new" className="btn ghost">+ Lead</Link>
             <Link href="/bookings/new" className="btn">+ Booking</Link>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { q, one } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
-import { displayPhone, dayKey } from '@/lib/format';
+import { displayPhone, dayKey, money, durationLabel } from '@/lib/format';
 import { technicianOptions } from '@/lib/availability';
 import { getSetting } from '@/lib/settings';
 import { Flash, SourceSelect } from '@/components/ui';
@@ -11,7 +11,12 @@ import { createBooking } from '../../actions';
 export default async function NewBooking({ searchParams }) {
   const sp = await searchParams;
   await requireUser();
-  const customer = sp.customer ? await one(`SELECT * FROM customers WHERE id = $1`, [parseInt(sp.customer, 10) || 0]) : null;
+  const customer = sp.customer ? await one(
+    `SELECT c.*, s.name AS service_name FROM customers c LEFT JOIN services s ON s.id = c.service_id WHERE c.id = $1`,
+    [parseInt(sp.customer, 10) || 0]) : null;
+  // Pre-fill the job from the lead's quote, so only date, time and technician are left to pick.
+  const fromQuote = customer && (customer.service_id || customer.quote_cents || customer.job_details);
+  const quoteNotes = customer ? [customer.job_details, customer.access_notes && `Access: ${customer.access_notes}`].filter(Boolean).join('\n') : '';
   const [services, technicians, notifyDefault, recent] = await Promise.all([
     q(`SELECT * FROM services WHERE is_active ORDER BY name`),
     technicianOptions().then((t) => t.filter((x) => x.is_active)),
@@ -30,7 +35,17 @@ export default async function NewBooking({ searchParams }) {
         {customer ? (
           <>
             <input type="hidden" name="customer_id" value={customer.id} />
+            {sp.from === 'lead' && <input type="hidden" name="from" value="lead" />}
             <p><strong>{customer.name}</strong> · {displayPhone(customer.phone)} {customer.email ? `· ${customer.email}` : ''}</p>
+            {fromQuote && (
+              <div className="flash" style={{ background: 'var(--brand-soft)', borderColor: '#cfe0ff', color: 'var(--navy)' }}>
+                <strong>From the quote:</strong> {customer.service_name || 'Service not set'}
+                {customer.quote_cents ? ` · ${money(customer.quote_cents)}` : ''}
+                {customer.quote_minutes ? ` · ${durationLabel(customer.quote_minutes)}` : ''}
+                {customer.preferred_time ? ` · prefers ${customer.preferred_time}` : ''}
+                <div className="sub" style={{ color: 'inherit' }}>Just pick the date, time and technician below.</div>
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -53,16 +68,18 @@ export default async function NewBooking({ searchParams }) {
 
         <h2 style={{ marginTop: 10 }}>Job</h2>
         <BookingFields services={services} technicians={technicians} today={dayKey(new Date())} d={{
-          service_id: sp.service_id, technician_id: sp.technician_id, date: sp.date, time: sp.time,
-          duration: sp.duration_minutes, price: sp.price, address: sp.address || customer?.address,
+          service_id: sp.service_id || customer?.service_id, technician_id: sp.technician_id, date: sp.date, time: sp.time,
+          duration: sp.duration_minutes || customer?.quote_minutes,
+          price: sp.price || (customer?.quote_cents != null ? (customer.quote_cents / 100).toFixed(2) : undefined),
+          address: sp.address || customer?.address, notes: quoteNotes,
         }} />
 
         <div className="row" style={{ marginBottom: 14 }}>
-          <label className="check"><input type="checkbox" name="confirm_sms" defaultChecked /> Send confirmation SMS</label>
-          <label className="check"><input type="checkbox" name="confirm_email" defaultChecked /> Send confirmation email</label>
+          <label className="check"><input type="checkbox" name="confirm_sms" /> Send confirmation SMS now</label>
+          <label className="check"><input type="checkbox" name="confirm_email" /> Send confirmation email now</label>
           <label className="check"><input type="checkbox" name="notify_technician" defaultChecked={notifyDefault !== 'false'} /> Text the job to the technician</label>
         </div>
-        <p className="sub">Reminders go out automatically 24 hours and 2 hours before the job.</p>
+        <p className="sub">Or leave those unticked and press <strong>Send booking confirmation</strong> on the lead or booking when you&apos;re ready. Reminders go out automatically 24 hours and 2 hours before the job.</p>
         <button className="btn">Create booking</button>
       </form>
     </>
