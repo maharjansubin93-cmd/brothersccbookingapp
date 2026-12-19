@@ -272,3 +272,12 @@ textarea.mono { font-family: ui-monospace, Menlo, monospace; font-size: .84rem; 
 .tplitem { display: block; padding: 9px 12px; border-radius: 8px; color: var(--ink); font-size: .88rem; }
 .tplitem:hover { background: var(--brand-soft); text-decoration: none; }
 .tplitem.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+
+/* Loading placeholder (shown instantly while a page loads) */
+.sk { background: linear-gradient(90deg, #e9eef7 0%, #f5f8fd 50%, #e9eef7 100%); background-size: 200% 100%; animation: sk 1.2s ease-in-out infinite; border-radius: 8px; }
+.sk-title { height: 28px; width: 220px; margin-bottom: 22px; }
+.sk-card { display: grid; gap: 10px; }
+.sk-card.tall { gap: 16px; padding: 22px; }
+.sk-line { height: 14px; }
+.sk-line.short { width: 50%; }
+@keyframes sk { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }

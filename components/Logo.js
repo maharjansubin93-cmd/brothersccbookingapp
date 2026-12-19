@@ -1,10 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 
-// Shows /logo.png from the public folder if it exists, otherwise LOGO_URL.
-// If neither loads, shows `fallback` (e.g. the business name) instead of a broken image.
-export default function Logo({ src, className, alt = '', fallback = null }) {
-  const sources = ['/logo.png', src].filter(Boolean);
+// Shows the logo through /api/logo (served and cached by this app).
+// If it can't load, shows `fallback` (e.g. the business name) instead of a broken image.
+export default function Logo({ className, alt = '', fallback = null }) {
+  const sources = ['/api/logo'];
   const [i, setI] = useState(0);
   const ref = useRef(null);
 

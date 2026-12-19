@@ -10,7 +10,9 @@ import { PayBadge, LeadStatus, sourceLabel, Flash } from '@/components/ui';
 
 export default async function Dashboard({ searchParams }) {
   const sp = await searchParams;
-  await requireUser(); // every page checks the sign-in itself
+  // Check the sign-in at the same time as loading the data (faster); nothing is shown unless it passes.
+  const auth = requireUser();
+  auth.catch(() => {});
   const tz = config.timezone;
   const [stats, upcoming, leads, staff] = await Promise.all([
     one(
@@ -37,6 +39,7 @@ export default async function Dashboard({ searchParams }) {
   ]);
 
   const todayKey = dayKey(new Date());
+  await auth;
   return (
     <>
       <div className="pagehead">

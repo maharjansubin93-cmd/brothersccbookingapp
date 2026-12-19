@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 // Quick gate: sends visitors without a session cookie to the sign-in page.
 // The cookie itself is fully checked on the server for every page, action and API call.
-const PUBLIC = ['/login', '/setup', '/pay', '/api/auth/google', '/api/webhooks', '/api/leads/public', '/api/cron', '/robots.txt'];
+const PUBLIC = ['/login', '/setup', '/pay', '/api/auth/google', '/api/webhooks', '/api/leads/public', '/api/cron', '/api/logo', '/api/health', '/robots.txt'];
 
 export function middleware(req) {
   const { pathname } = req.nextUrl;

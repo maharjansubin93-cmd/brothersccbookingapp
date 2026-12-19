@@ -15,7 +15,9 @@ const fmt12 = (mins) => { const h = Math.floor(mins / 60), m = mins % 60; return
 const hhmm = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
 
 export default async function CalendarPage({ searchParams }) {
-  await requireUser();
+  // Check the sign-in at the same time as loading the data (faster); nothing is shown unless it passes.
+  const auth = requireUser();
+  auth.catch(() => {});
   const sp = await searchParams;
   const today = dayKey(new Date());
   const view = sp.view === 'day' ? 'day' : 'week';
@@ -53,6 +55,7 @@ export default async function CalendarPage({ searchParams }) {
     ? `${label(from, { day: 'numeric', month: 'short' })} – ${label(to, { day: 'numeric', month: 'short', year: 'numeric' })}`
     : label(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
+  await auth;
   return (
     <>
       <div className="pagehead">

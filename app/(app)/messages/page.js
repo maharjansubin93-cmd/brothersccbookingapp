@@ -5,7 +5,9 @@ import { fmtDateTime, displayPhone } from '@/lib/format';
 import { markAllRead } from '../actions';
 
 export default async function Messages({ searchParams }) {
-  await requireUser(); // every page checks the sign-in itself
+  // Check the sign-in at the same time as loading the data (faster); nothing is shown unless it passes.
+  const auth = requireUser();
+  auth.catch(() => {});
   const sp = await searchParams;
   const all = sp.view === 'all';
   const rows = await q(
@@ -14,6 +16,7 @@ export default async function Messages({ searchParams }) {
       ${all ? '' : `WHERE m.direction = 'in'`}
       ORDER BY m.created_at DESC LIMIT 200`
   );
+  await auth;
   return (
     <>
       <div className="pagehead">

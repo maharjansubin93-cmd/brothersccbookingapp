@@ -13,7 +13,9 @@ const VIEWS = {
 };
 
 export default async function Bookings({ searchParams }) {
-  await requireUser(); // every page checks the sign-in itself
+  // Check the sign-in at the same time as loading the data (faster); nothing is shown unless it passes.
+  const auth = requireUser();
+  auth.catch(() => {});
   const sp = await searchParams;
   const view = VIEWS[sp.view] ? sp.view : 'upcoming';
   const techFilter = sp.tech === 'none' ? 'none' : parseInt(sp.tech, 10) || null;
@@ -38,6 +40,7 @@ export default async function Bookings({ searchParams }) {
   }
   const total = rows.filter((b) => b.status !== 'cancelled').reduce((t, b) => t + b.price_cents, 0);
 
+  await auth;
   return (
     <>
       <div className="pagehead">

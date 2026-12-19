@@ -11,9 +11,8 @@ import { logout } from './actions';
 export const dynamic = 'force-dynamic';
 
 export default async function AppLayout({ children }) {
-  const user = await requireUser();
-  await rememberAppUrl();
-  const unread = await unreadCount();
+  // These three don't depend on each other, so run them together.
+  const [user, unread] = await Promise.all([requireUser(), unreadCount(), rememberAppUrl()]);
   const name = config.appName.replace(/ System$/, '');
   return (
     <div className="app">

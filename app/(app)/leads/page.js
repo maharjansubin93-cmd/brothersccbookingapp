@@ -6,7 +6,9 @@ import { Flash, sourceLabel, SourceSelect } from '@/components/ui';
 import { createLead } from '../actions';
 
 export default async function Leads({ searchParams }) {
-  await requireUser(); // every page checks the sign-in itself
+  // Check the sign-in at the same time as loading the data (faster); nothing is shown unless it passes.
+  const auth = requireUser();
+  auth.catch(() => {});
   const sp = await searchParams;
   const search = (sp.q || '').trim();
   const params = [];
@@ -24,6 +26,7 @@ export default async function Leads({ searchParams }) {
     params
   );
 
+  await auth;
   return (
     <>
       <div className="pagehead">
