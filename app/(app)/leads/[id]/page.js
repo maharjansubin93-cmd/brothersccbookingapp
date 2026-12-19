@@ -8,9 +8,10 @@ import {
 } from '@/lib/format';
 import ConfirmButton from '@/components/ConfirmButton';
 import LeadFields from '@/components/LeadFields';
-import { Flash, LeadStatus, PayBadge, BookingStatus, sourceLabel } from '@/components/ui';
+import { Flash, LeadStatus, PayBadge, BookingStatus, sourceLabel, InvoiceBadge } from '@/components/ui';
+import { activityFor } from '@/lib/activity';
 import {
-  updateLead, setLeadStatus, addNote, messageCustomer, deleteLead, sendQuoteAction, sendConfirmationAction,
+  updateLead, setLeadStatus, addNote, messageCustomer, deleteLead, sendQuoteAction, sendConfirmationAction, createInvoiceAction,
 } from '../../actions';
 
 // SMS / email / both picker shown next to the send buttons.
@@ -38,7 +39,7 @@ export default async function LeadPage({ params, searchParams }) {
   // Opening the lead counts as reading its texts.
   await q(`UPDATE messages SET is_read = true WHERE customer_id = $1 AND direction = 'in' AND NOT is_read`, [c.id]);
 
-  const [staff, services, bookings, notes, messages] = await Promise.all([
+  const [staff, services, bookings, notes, messages, activity, invoices] = await Promise.all([
     q(`SELECT id, name FROM users WHERE is_active ORDER BY name`),
     q(`SELECT * FROM services WHERE is_active OR id = $1 ORDER BY name`, [c.service_id || 0]),
     q(`SELECT b.*, s.name AS service_name, t.name AS technician_name, t.color AS technician_color
@@ -48,6 +49,9 @@ export default async function LeadPage({ params, searchParams }) {
         WHERE n.customer_id = $1`, [c.id]),
     q(`SELECT m.*, u.name AS user_name FROM messages m LEFT JOIN users u ON u.id = m.sent_by
         WHERE m.customer_id = $1`, [c.id]),
+    activityFor(c.id),
+    q(`SELECT i.*, u.name AS created_by_name FROM invoices i LEFT JOIN users u ON u.id = i.created_by
+        WHERE i.customer_id = $1 ORDER BY i.id DESC`, [c.id]),
   ]);
   const timeline = [
     ...notes.map((x) => ({ ...x, type: 'note' })),
@@ -202,6 +206,43 @@ export default async function LeadPage({ params, searchParams }) {
             <div className="field"><textarea name="body" placeholder="Call notes, follow-up reminders…" /></div>
             <button className="btn grey">Save note</button>
           </form>
+
+          <div className="card">
+            <div className="row between">
+              <h2>Invoices</h2>
+              <form action={createInvoiceAction}>
+                <input type="hidden" name="customer_id" value={c.id} />
+                {next && !invoices.some((i) => i.booking_id === next.id && i.status !== 'void') && <input type="hidden" name="booking_id" value={next.id} />}
+                <button className="btn ghost sm">+ Create invoice</button>
+              </form>
+            </div>
+            <div className="list">
+              {invoices.map((i) => (
+                <Link key={i.id} href={`/invoices/${i.id}`} className="row between" style={{ color: 'inherit' }}>
+                  <div><strong>{i.number}</strong> · {money(i.total_cents)}<div className="sub">by {i.created_by_name || 'unknown'} · {fmtDateTime(i.created_at)}</div></div>
+                  <InvoiceBadge inv={i} />
+                </Link>
+              ))}
+              {!invoices.length && <div className="empty">No invoices yet.</div>}
+            </div>
+          </div>
+
+          <div className="card">
+            <h2>Activity</h2>
+            <p className="sub" style={{ marginTop: -6 }}>Every major change, and who made it.</p>
+            <div className="activity">
+              {activity.map((a) => (
+                <div key={a.id} className="act">
+                  <div className="actdot" />
+                  <div>
+                    <div><strong>{a.action}</strong> <span className="sub">· {a.user_name || 'automatic'} · {fmtDateTime(a.created_at)}</span></div>
+                    {a.details && <div className="sub">{a.details}</div>}
+                  </div>
+                </div>
+              ))}
+              {!activity.length && <div className="empty">No changes recorded yet.</div>}
+            </div>
+          </div>
 
           <div className="card">
             <h2>All bookings</h2>

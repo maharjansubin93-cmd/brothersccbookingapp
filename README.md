@@ -20,6 +20,10 @@ Built with Next.js + PostgreSQL. Runs on **Railway** or **Hostinger** (Node.js w
 | **Calendar** | Week view (jobs per day) and Day view (timeline per technician). Click an empty time in Day view to book it. |
 | **Message templates** | Settings → Message templates: edit every SMS/email with `{placeholders}` like `{first_name}`, `{date}`, `{time}`, with a live preview and SMS length counter. |
 | **SMS number** | Settings → SMS number: choose which TextMagic number (or sender name) texts come from. |
+| **Invoices** | Invoices tab: create from a booking (or blank), edit lines, GST worked out, numbered INV-1001… Your ABN, address and bank details (Settings → Business details) are on every invoice. Send by SMS/email; the customer's link prints or saves as PDF and (once Stripe is connected) takes card payments. Shows who created each invoice. |
+| **Activity history** | Every lead shows who changed what and when: details, stage, quotes, bookings, payments and invoices. |
+| **Reminders** | Automatic SMS + email 48 h, 24 h, 8 h and 1 h before each job (switch each on/off in Settings → Reminders), including how to get ready (per service) and access details. |
+| **Google Calendar** | Settings → Google Calendar: connect a Google account and pick a calendar; every booking is added, updated and removed automatically. |
 | **SMS & email** | TextMagic from your one number; replies land in **Messages**. Email through Resend. |
 | **Reminders** | Automatic SMS + email 24 hours and 2 hours before each job. |
 | **Payments** | Private payment page per booking with **Pay by card** (Stripe) and **bank transfer** details + reference. |

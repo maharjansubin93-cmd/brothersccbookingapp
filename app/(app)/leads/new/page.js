@@ -5,7 +5,7 @@ import { LEAD_SOURCES, LEAD_STATUSES, PROPERTY_TYPES } from '@/lib/format';
 import { integrations } from '@/lib/config';
 import { Flash } from '@/components/ui';
 import LeadFields from '@/components/LeadFields';
-import { createLead } from '../../actions';
+import { createLead, createLeadAndQuote, createLeadAndBook } from '../../actions';
 
 export default async function NewLead({ searchParams }) {
   const sp = await searchParams;
@@ -26,10 +26,10 @@ export default async function NewLead({ searchParams }) {
         <LeadFields c={{ assigned_to: user.id }} services={services} staff={staff} sources={LEAD_SOURCES}
           propertyTypes={PROPERTY_TYPES} statuses={LEAD_STATUSES} />
         <div className="row" style={{ marginTop: 6 }}>
-          <button className="btn" name="then" value="">Save lead</button>
-          <button className="btn ghost" name="then" value="quote" disabled={!canSend}
+          <button className="btn">Save lead</button>
+          <button className="btn ghost" formAction={createLeadAndQuote} disabled={!canSend}
             title={canSend ? 'Saves the lead and sends the quote by SMS and email' : 'Connect SMS or email first'}>Save &amp; send quote</button>
-          <button className="btn ghost" name="then" value="book">Save &amp; book now</button>
+          <button className="btn ghost" formAction={createLeadAndBook}>Save &amp; book now</button>
         </div>
       </form>
     </>

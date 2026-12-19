@@ -37,3 +37,11 @@ export function SourceSelect({ name = 'source', value = '', required = true }) {
     </select>
   );
 }
+
+const INVOICE_BADGE = { draft: ['Draft', ''], sent: ['Sent', 'blue'], paid: ['Paid', 'green'], void: ['Void', 'red'] };
+export function InvoiceBadge({ inv }) {
+  const overdue = inv.status === 'sent' && inv.due_date && inv.due_date < new Date().toISOString().slice(0, 10);
+  if (overdue) return <span className="badge red">Overdue</span>;
+  const [label, color] = INVOICE_BADGE[inv.status] || [inv.status, ''];
+  return <span className={`badge ${color}`}>{label}</span>;
+}

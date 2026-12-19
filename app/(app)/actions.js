@@ -9,10 +9,16 @@ import { requireUser, requireAdmin } from '@/lib/auth';
 import { SESSION_COOKIE } from '@/lib/session';
 import { config } from '@/lib/config';
 import { dollarsToCents, LEAD_STATUSES, SOURCE_KEYS } from '@/lib/format';
-import { sendSms, sendEmail, sendBookingMessage, sendTechnicianMessage, sendQuote } from '@/lib/messaging';
+import { sendSms, sendEmail, sendBookingMessage, sendTechnicianMessage, sendQuote, sendInvoiceMessage } from '@/lib/messaging';
 import { markPaid } from '@/lib/payments';
 import { saveBooking, ClashError } from '@/lib/bookings';
 import { saveSettings, deleteSetting } from '@/lib/settings';
+import { logActivity, describeChanges } from '@/lib/activity';
+import { syncBooking, removeEvent, chooseCalendar, disconnect as disconnectCalendar, listCalendars } from '@/lib/gcal';
+import { createInvoice, saveInvoice, markInvoicePaid } from '@/lib/invoices';
+import { BUSINESS_FIELDS, clearBusinessCache } from '@/lib/business';
+import { REMINDER_HOURS } from '@/lib/templates';
+import { money, fmtDateTime, sourceLabel, durationLabel } from '@/lib/format';
 
 const s = (fd, k) => String(fd.get(k) ?? '').trim();
 const n = (fd, k) => { const v = parseInt(fd.get(k), 10); return Number.isFinite(v) ? v : null; };
@@ -71,22 +77,39 @@ export async function createLead(fd) {
     [f.name, f.phone, f.email, f.address, f.source, f.campaign, f.service_id, f.quote_cents, f.quote_minutes, f.property_type,
      f.job_details, f.access_notes, f.preferred_time, f.notes, f.assigned_to ?? user.id]
   );
+  await logActivity({ customerId: c.id, userId: user.id, action: 'Lead created',
+    details: [sourceLabel(f.source), f.quote_cents != null ? `quote ${money(f.quote_cents)}` : ''].filter(Boolean).join(' · ') });
   revalidatePath('/leads');
   const then = s(fd, 'then');
   if (then === 'book') redirect(`/bookings/new?customer=${c.id}&from=lead`);
   if (then === 'quote') {
     const r = summarise(await sendQuote(c.id, ['sms', 'email'], user.id), 'quote');
+    await logActivity({ customerId: c.id, userId: user.id, action: r.type === 'ok' ? 'Quote sent' : 'Quote send failed', details: r.msg });
     go(`/leads/${c.id}`, r.type, `Lead saved. ${r.msg}`);
   }
   go(`/leads/${c.id}`, 'ok', 'Lead saved');
 }
 
+// Lead fields shown in the activity history when they change.
+const LEAD_LOG_FIELDS = [
+  ['name', 'Name'], ['phone', 'Mobile'], ['email', 'Email'], ['address', 'Address'],
+  ['service_id', 'Service'], ['quote_cents', 'Quoted price', money], ['quote_minutes', 'Estimated time', durationLabel],
+  ['property_type', 'Property type'], ['job_details', 'Job details'], ['access_notes', 'Access notes'],
+  ['preferred_time', 'Preferred times'], ['source', 'Source', sourceLabel], ['campaign', 'Campaign'],
+  ['status', 'Stage'], ['assigned_to', 'Assigned staff'], ['notes', 'Notes'],
+];
+
+// The extra buttons on the new lead form.
+export async function createLeadAndQuote(fd) { fd.set('then', 'quote'); return createLead(fd); }
+export async function createLeadAndBook(fd) { fd.set('then', 'book'); return createLead(fd); }
+
 export async function updateLead(fd) {
-  await requireUser();
+  const user = await requireUser();
   const id = n(fd, 'id');
   const f = await leadFields(fd);
   if (!f.name) go(`/leads/${id}`, 'err', 'Name is required');
   const status = LEAD_STATUSES.some((x) => x.key === s(fd, 'status')) ? s(fd, 'status') : 'new';
+  const before = await one(`SELECT * FROM customers WHERE id = $1`, [id]);
   await q(
     `UPDATE customers SET name=$2, phone=$3, email=$4, address=$5, source=coalesce($6, source), campaign=$7, service_id=$8,
             quote_cents=$9, quote_minutes=$10, property_type=$11, job_details=$12, access_notes=$13, preferred_time=$14,
@@ -95,6 +118,12 @@ export async function updateLead(fd) {
     [id, f.name, f.phone, f.email, f.address, f.source, f.campaign, f.service_id, f.quote_cents, f.quote_minutes,
      f.property_type, f.job_details, f.access_notes, f.preferred_time, f.notes, f.assigned_to, status, s(fd, 'gclid') || null]
   );
+  const after = await one(`SELECT * FROM customers WHERE id = $1`, [id]);
+  const names = Object.fromEntries((await q(`SELECT id, name FROM services UNION ALL SELECT -id, name FROM users`)).map((r) => [r.id, r.name]));
+  const fields = LEAD_LOG_FIELDS.map(([k, l, fmt]) =>
+    k === 'service_id' ? [k, l, (v) => names[v] || v] : k === 'assigned_to' ? [k, l, (v) => names[-v] || v] : [k, l, fmt]);
+  const changes = describeChanges(before, after, fields);
+  if (changes) await logActivity({ customerId: id, userId: user.id, action: 'Lead details changed', details: changes });
   revalidatePath('/leads');
   go(`/leads/${id}`, 'ok', 'Saved');
 }
@@ -108,6 +137,7 @@ export async function sendQuoteAction(fd) {
   if (!c) go('/leads', 'err', 'Lead not found');
   if (!c.quote_cents) go(`/leads/${id}`, 'err', 'Add the quoted price under Lead details first, then send the quote');
   const r = summarise(await sendQuote(id, chosenChannels(fd), user.id), 'quote');
+  await logActivity({ customerId: id, userId: user.id, action: r.type === 'ok' ? 'Quote sent' : 'Quote send failed', details: r.msg });
   go(`/leads/${id}`, r.type, r.msg);
 }
 
@@ -117,14 +147,20 @@ export async function sendConfirmationAction(fd) {
   const id = n(fd, 'id');
   const back = s(fd, 'back') === 'lead' ? `/leads/${n(fd, 'customer_id')}` : `/bookings/${id}`;
   const r = summarise(await sendBookingMessage(id, 'confirmation', chosenChannels(fd), user.id), 'booking confirmation');
+  await logActivity({ bookingId: id, userId: user.id, action: r.type === 'ok' ? 'Booking confirmation sent' : 'Booking confirmation failed', details: r.msg });
   go(back, r.type, r.msg);
 }
 
 export async function setLeadStatus(fd) {
-  await requireUser();
+  const user = await requireUser();
   const id = n(fd, 'id'), status = s(fd, 'status');
   if (LEAD_STATUSES.some((x) => x.key === status)) {
+    const before = await one(`SELECT status FROM customers WHERE id = $1`, [id]);
     await q(`UPDATE customers SET status=$2, updated_at=now() WHERE id=$1`, [id, status]);
+    if (before && before.status !== status) {
+      const label = (k) => LEAD_STATUSES.find((x) => x.key === k)?.label || k;
+      await logActivity({ customerId: id, userId: user.id, action: 'Stage changed', details: `${label(before.status)} → ${label(status)}` });
+    }
   }
   revalidatePath('/leads');
   redirect(s(fd, 'back') || `/leads/${id}`);
@@ -234,6 +270,10 @@ export async function createBooking(fd) {
 
   await q(`UPDATE customers SET status = CASE WHEN status IN ('completed') THEN status ELSE 'booked' END,
            address = coalesce(address, $2), updated_at = now() WHERE id = $1`, [customerId, f.address]);
+  const made = await one(`SELECT b.starts_at, t.name AS tech FROM bookings b LEFT JOIN technicians t ON t.id = b.technician_id WHERE b.id = $1`, [b.id]);
+  await logActivity({ customerId, bookingId: b.id, userId: user.id, action: 'Job booked',
+    details: `${fmtDateTime(made.starts_at)} · ${made.tech || 'no technician'} · ${money(f.price)}` });
+  syncBooking(b.id).catch(() => {}); // copy to Google Calendar in the background
 
   const notes = ['Booking created'];
   let type = 'ok';
@@ -259,7 +299,9 @@ export async function updateBooking(fd) {
   const id = n(fd, 'id');
   const f = await bookingFields(fd);
   if (!f.starts_local) go(`/bookings/${id}`, 'err', 'Pick a date and a time');
-  const before = await one(`SELECT technician_id, starts_at FROM bookings WHERE id = $1`, [id]);
+  const BOOKING_Q = `SELECT b.*, t.name AS tech, s.name AS service FROM bookings b
+    LEFT JOIN technicians t ON t.id = b.technician_id LEFT JOIN services s ON s.id = b.service_id WHERE b.id = $1`;
+  const before = await one(BOOKING_Q, [id]);
   try {
     await saveBooking({ ...f, id });
   } catch (e) {
@@ -268,9 +310,15 @@ export async function updateBooking(fd) {
   }
   const notes = ['Booking updated'];
   let type = 'ok';
-  const after = await one(`SELECT technician_id, starts_at FROM bookings WHERE id = $1`, [id]);
+  const after = await one(BOOKING_Q, [id]);
   const changed = before && (before.technician_id !== after.technician_id ||
     new Date(before.starts_at).getTime() !== new Date(after.starts_at).getTime());
+  const diff = describeChanges(before, after, [
+    ['starts_at', 'Time', fmtDateTime], ['tech', 'Technician'], ['service', 'Service'], ['duration_minutes', 'Length', durationLabel],
+    ['price_cents', 'Price', money], ['address', 'Address'], ['notes', 'Job notes'],
+  ]);
+  if (diff) await logActivity({ customerId: after.customer_id, bookingId: id, userId: user.id, action: 'Booking changed', details: diff });
+  syncBooking(id).catch(() => {});
   if (fd.get('notify_technician') && after.technician_id && changed) {
     const r = await notifyTechnician(id, user.id);
     notes.push(r.msg);
@@ -297,11 +345,15 @@ export async function notifyTechnicianAction(fd) {
 }
 
 export async function setBookingStatus(fd) {
-  await requireUser();
+  const user = await requireUser();
   const id = n(fd, 'id'), status = s(fd, 'status');
   if (!['scheduled', 'completed', 'cancelled'].includes(status)) go(`/bookings/${id}`, 'err', 'Unknown status');
-  const b = await one(`UPDATE bookings SET status=$2 WHERE id=$1 RETURNING customer_id`, [id, status]);
+  const b = await one(`UPDATE bookings SET status=$2, updated_at=now() WHERE id=$1 RETURNING customer_id, starts_at`, [id, status]);
   if (status === 'completed') await q(`UPDATE customers SET status='completed', updated_at=now() WHERE id=$1`, [b.customer_id]);
+  await logActivity({ customerId: b.customer_id, bookingId: id, userId: user.id,
+    action: { completed: 'Job marked done', cancelled: 'Booking cancelled', scheduled: 'Booking re-opened' }[status],
+    details: fmtDateTime(b.starts_at) });
+  syncBooking(id).catch(() => {});
   revalidatePath('/bookings');
   go(`/bookings/${id}`, 'ok', `Marked ${status}`);
 }
@@ -309,32 +361,43 @@ export async function setBookingStatus(fd) {
 export async function sendBookingMsg(fd) {
   const user = await requireUser();
   const id = n(fd, 'id'), kind = s(fd, 'kind');
-  if (!['confirmation', 'reminder_24h', 'payment_request'].includes(kind)) go(`/bookings/${id}`, 'err', 'Unknown message');
+  if (!['confirmation', 'payment_request', ...REMINDER_HOURS.map((h) => `reminder_${h}h`)].includes(kind)) go(`/bookings/${id}`, 'err', 'Unknown message');
   const channels = s(fd, 'channels') === 'both' ? ['sms', 'email'] : [s(fd, 'channels')];
-  const label = { confirmation: 'confirmation', reminder_24h: 'reminder', payment_request: 'payment request' }[kind];
+  const label = { confirmation: 'confirmation', payment_request: 'payment request' }[kind] || 'reminder';
   const r = summarise(await sendBookingMessage(id, kind, channels, user.id), label);
+  if (r.type === 'ok') await logActivity({ bookingId: id, userId: user.id, action: `${label[0].toUpperCase() + label.slice(1)} sent`, details: r.msg });
   go(`/bookings/${id}`, r.type, r.msg);
 }
 
 export async function markBookingPaid(fd) {
-  await requireUser();
+  const user = await requireUser();
   const id = n(fd, 'id'), method = s(fd, 'method');
   if (!['card', 'bank_transfer', 'cash'].includes(method)) go(`/bookings/${id}`, 'err', 'Pick a payment method');
   const changed = await markPaid(id, method, { notify: !!fd.get('notify') });
+  if (changed) {
+    await q(`UPDATE bookings SET updated_at = now() WHERE id = $1`, [id]);
+    await logActivity({ bookingId: id, userId: user.id, action: 'Payment received', details: method.replace('_', ' ') });
+    syncBooking(id).catch(() => {});
+  }
   revalidatePath('/bookings');
   go(`/bookings/${id}`, 'ok', changed ? 'Marked as paid' : 'Already paid');
 }
 
 export async function markBookingUnpaid(fd) {
-  await requireAdmin();
+  const user = await requireAdmin();
   const id = n(fd, 'id');
-  await q(`UPDATE bookings SET payment_status='unpaid', payment_method=NULL, paid_at=NULL WHERE id=$1`, [id]);
+  await q(`UPDATE bookings SET payment_status='unpaid', payment_method=NULL, paid_at=NULL, updated_at=now() WHERE id=$1`, [id]);
+  await logActivity({ bookingId: id, userId: user.id, action: 'Payment undone', details: 'Marked unpaid again' });
   go(`/bookings/${id}`, 'ok', 'Marked as unpaid');
 }
 
 export async function deleteBooking(fd) {
-  await requireAdmin();
-  await q(`DELETE FROM bookings WHERE id = $1`, [n(fd, 'id')]);
+  const user = await requireAdmin();
+  const id = n(fd, 'id');
+  const b = await one(`SELECT customer_id, starts_at FROM bookings WHERE id = $1`, [id]);
+  await removeEvent(id);
+  await q(`DELETE FROM bookings WHERE id = $1`, [id]);
+  if (b) await logActivity({ customerId: b.customer_id, userId: user.id, action: 'Booking deleted', details: fmtDateTime(b.starts_at) });
   revalidatePath('/bookings');
   go('/bookings', 'ok', 'Booking deleted');
 }
@@ -396,11 +459,12 @@ export async function changeOwnPassword(fd) {
 export async function saveService(fd) {
   await requireAdmin();
   const id = n(fd, 'id');
-  const vals = [s(fd, 'name'), dollarsToCents(s(fd, 'price')), n(fd, 'duration_minutes') || 120, s(fd, 'is_active') !== 'false'];
-  if (!vals[0]) go('/settings', 'err', 'Service name is required');
-  if (id) await q(`UPDATE services SET name=$2, price_cents=$3, duration_minutes=$4, is_active=$5 WHERE id=$1`, [id, ...vals]);
-  else await q(`INSERT INTO services (name, price_cents, duration_minutes, is_active) VALUES ($1,$2,$3,$4)`, vals);
-  go('/settings', 'ok', 'Service saved');
+  const vals = [s(fd, 'name'), dollarsToCents(s(fd, 'price')), n(fd, 'duration_minutes') || 120, s(fd, 'is_active') !== 'false',
+    String(fd.get('prep_instructions') || '').replace(/\r\n?/g, '\n').trim() || null];
+  if (!vals[0]) go('/settings?tab=services', 'err', 'Service name is required');
+  if (id) await q(`UPDATE services SET name=$2, price_cents=$3, duration_minutes=$4, is_active=$5, prep_instructions=$6 WHERE id=$1`, [id, ...vals]);
+  else await q(`INSERT INTO services (name, price_cents, duration_minutes, is_active, prep_instructions) VALUES ($1,$2,$3,$4,$5)`, vals);
+  go('/settings?tab=services', 'ok', 'Service saved');
 }
 
 export async function sendTest(fd) {
@@ -448,7 +512,7 @@ export async function saveBookingTimes(fd) {
 
 /* ---------- Message templates ---------- */
 
-const TEMPLATE_KEYS = ['quote', 'confirmation', 'reminder_24h', 'reminder_2h', 'payment_request', 'payment_received', 'technician_job'];
+const TEMPLATE_KEYS = ['quote', 'confirmation', 'reminder_48h', 'reminder_24h', 'reminder_8h', 'reminder_1h', 'payment_request', 'invoice', 'payment_received', 'technician_job'];
 
 export async function saveTemplate(fd) {
   await requireAdmin();
@@ -484,4 +548,119 @@ export async function saveSmsFrom(fd) {
   }
   await saveSettings({ sms_from: from });
   go('/settings?tab=sms', 'ok', from ? `Texts will be sent from ${from}` : 'Texts will use your TextMagic default number');
+}
+
+/* ---------- Business details ---------- */
+
+export async function saveBusiness(fd) {
+  const user = await requireAdmin();
+  const vals = {};
+  for (const [k] of BUSINESS_FIELDS) {
+    if (k === 'gst_registered') vals[`biz.${k}`] = fd.get(k) ? 'true' : 'false';
+    else vals[`biz.${k}`] = String(fd.get(k) ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 1000);
+  }
+  if (vals['biz.bank_bsb'] && !/^\d{3}-?\d{3}$/.test(vals['biz.bank_bsb'])) go('/settings?tab=business', 'err', 'BSB should be 6 digits, like 062-000');
+  if (vals['biz.abn'] && vals['biz.abn'].replace(/\s/g, '').length !== 11) go('/settings?tab=business', 'err', 'ABN should be 11 digits');
+  await saveSettings(vals);
+  clearBusinessCache();
+  await logActivity({ userId: user.id, action: 'Business details updated' });
+  go('/settings?tab=business', 'ok', 'Business details saved. They’re used on invoices and messages from now on.');
+}
+
+/* ---------- Reminders ---------- */
+
+export async function saveReminders(fd) {
+  await requireAdmin();
+  const hours = fd.getAll('reminder_hours').map(Number).filter((h) => REMINDER_HOURS.includes(h));
+  await saveSettings({ reminder_hours: hours.join(',') });
+  go('/settings?tab=reminders', 'ok', hours.length ? `Reminders on: ${hours.map((h) => `${h} hr`).join(', ')} before` : 'All automatic reminders are off');
+}
+
+/* ---------- Google Calendar ---------- */
+
+export async function chooseCalendarAction(fd) {
+  const user = await requireAdmin();
+  const id = s(fd, 'calendar_id');
+  if (!id) go('/settings?tab=calendar', 'err', 'Pick a calendar');
+  const cals = await listCalendars().catch(() => []);
+  const cal = cals.find((c) => c.id === id);
+  await chooseCalendar(id, cal?.name || id);
+  await logActivity({ userId: user.id, action: 'Google Calendar chosen', details: cal?.name || id });
+  go('/settings?tab=calendar', 'ok', `Bookings will be added to “${cal?.name || id}”. Upcoming bookings are being copied now.`);
+}
+
+export async function disconnectCalendarAction() {
+  const user = await requireAdmin();
+  await disconnectCalendar();
+  await logActivity({ userId: user.id, action: 'Google Calendar disconnected' });
+  go('/settings?tab=calendar', 'ok', 'Google Calendar disconnected. Existing events stay in Google Calendar.');
+}
+
+/* ---------- Invoices ---------- */
+
+export async function createInvoiceAction(fd) {
+  const user = await requireUser();
+  const customerId = n(fd, 'customer_id');
+  if (!customerId) go('/invoices/new', 'err', 'Choose a customer');
+  const inv = await createInvoice({ customerId, bookingId: n(fd, 'booking_id'), userId: user.id });
+  revalidatePath('/invoices');
+  go(`/invoices/${inv.id}`, 'ok', `${inv.number} created. Check the details, then send it.`);
+}
+
+export async function saveInvoiceAction(fd) {
+  const user = await requireUser();
+  const id = n(fd, 'id');
+  const inv = await one(`SELECT * FROM invoices WHERE id = $1`, [id]);
+  if (!inv) go('/invoices', 'err', 'Invoice not found');
+  if (!['draft', 'sent'].includes(inv.status)) go(`/invoices/${id}`, 'err', 'Paid or void invoices can’t be changed');
+  const desc = fd.getAll('item_desc').map(String), qty = fd.getAll('item_qty'), price = fd.getAll('item_price');
+  const items = desc.map((d, i) => ({
+    description: d.slice(0, 500),
+    quantity: Math.max(0, Math.min(9999, parseFloat(qty[i]) || 0)),
+    unit_cents: dollarsToCents(price[i]),
+  }));
+  const date = (k, def) => (/^\d{4}-\d{2}-\d{2}$/.test(s(fd, k)) ? s(fd, k) : def);
+  const t = await saveInvoice(id, {
+    bill_to_name: s(fd, 'bill_to_name') || inv.bill_to_name, bill_to_address: s(fd, 'bill_to_address') || null,
+    bill_to_email: s(fd, 'bill_to_email') || null, bill_to_phone: s(fd, 'bill_to_phone') || null,
+    issue_date: date('issue_date', inv.issue_date), due_date: date('due_date', inv.due_date), notes: s(fd, 'notes') || null,
+  }, items);
+  if (t.total !== inv.total_cents) {
+    await logActivity({ customerId: inv.customer_id, invoiceId: id, userId: user.id, action: 'Invoice changed',
+      details: `${inv.number}: total ${money(inv.total_cents)} → ${money(t.total)}` });
+  }
+  if (fd.get('__send') === '1') {
+    const r = summarise(await sendInvoiceMessage(id, chosenChannels(fd), user.id), 'invoice');
+    await logActivity({ customerId: inv.customer_id, invoiceId: id, userId: user.id, action: r.type === 'ok' ? 'Invoice sent' : 'Invoice send failed', details: `${inv.number} · ${r.msg}` });
+    go(`/invoices/${id}`, r.type, r.msg);
+  }
+  go(`/invoices/${id}`, 'ok', 'Invoice saved');
+}
+
+// "Save & send invoice" button: same as Save, then sends it.
+export async function saveAndSendInvoiceAction(fd) {
+  fd.set('__send', '1');
+  return saveInvoiceAction(fd);
+}
+
+export async function markInvoicePaidAction(fd) {
+  const user = await requireUser();
+  const id = n(fd, 'id'), method = s(fd, 'method');
+  if (!['bank_transfer', 'cash', 'card'].includes(method)) go(`/invoices/${id}`, 'err', 'Pick how it was paid');
+  const ok = await markInvoicePaid(id, method, user.id);
+  if (ok && fd.get('notify')) {
+    const inv = await one(`SELECT booking_id FROM invoices WHERE id = $1`, [id]);
+    if (inv?.booking_id) await sendBookingMessage(inv.booking_id, 'payment_received', ['sms', 'email'], user.id);
+  }
+  revalidatePath('/invoices');
+  go(`/invoices/${id}`, 'ok', ok ? 'Marked as paid' : 'Already paid');
+}
+
+export async function voidInvoiceAction(fd) {
+  const user = await requireUser();
+  const id = n(fd, 'id');
+  const inv = await one(`UPDATE invoices SET status='void', updated_at=now() WHERE id=$1 AND status <> 'paid' RETURNING customer_id, number`, [id]);
+  if (inv) await logActivity({ customerId: inv.customer_id, invoiceId: id, userId: user.id, action: 'Invoice voided', details: inv.number });
+  revalidatePath('/invoices');
+  go(`/invoices/${id}`, inv ? 'ok' : 'err', inv ? 'Invoice voided' : 'Paid invoices can’t be voided');
 }

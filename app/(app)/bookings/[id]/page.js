@@ -5,13 +5,16 @@ import { requireUser } from '@/lib/auth';
 import { config, integrations } from '@/lib/config';
 import { money, fmtDateTime, toLocalInput, displayPhone, bookingRef, dayKey } from '@/lib/format';
 import { technicianOptions } from '@/lib/availability';
+import { getSettings } from '@/lib/settings';
+import { gcalState } from '@/lib/gcal';
+import { REMINDER_HOURS } from '@/lib/templates';
 import { loadBooking } from '@/lib/messaging';
 import { payLink } from '@/lib/templates';
-import { Flash, PayBadge, BookingStatus } from '@/components/ui';
+import { Flash, PayBadge, BookingStatus, InvoiceBadge } from '@/components/ui';
 import BookingFields from '@/components/BookingFields';
 import ConfirmButton from '@/components/ConfirmButton';
 import {
-  updateBooking, setBookingStatus, notifyTechnicianAction, sendConfirmationAction, sendBookingMsg, markBookingPaid, markBookingUnpaid, deleteBooking,
+  updateBooking, setBookingStatus, notifyTechnicianAction, sendConfirmationAction, createInvoiceAction, sendBookingMsg, markBookingPaid, markBookingUnpaid, deleteBooking,
 } from '../../actions';
 
 function SendButtons({ id, kind, label }) {
@@ -32,11 +35,16 @@ export default async function BookingPage({ params, searchParams }) {
   const user = await requireUser();
   const b = await loadBooking(parseInt(id, 10) || 0);
   if (!b) notFound();
-  const [services, technicians, messages] = await Promise.all([
+  const [services, technicians, messages, reminders, invoices, st, cal] = await Promise.all([
     q(`SELECT * FROM services WHERE is_active OR id = $1 ORDER BY name`, [b.service_id || 0]),
     technicianOptions().then((t) => t.filter((x) => x.is_active || x.id === b.technician_id)),
     q(`SELECT * FROM messages WHERE booking_id = $1 ORDER BY created_at DESC`, [b.id]),
+    q(`SELECT hours, sent_at FROM booking_reminders WHERE booking_id = $1`, [b.id]),
+    q(`SELECT id, number, status, total_cents, due_date FROM invoices WHERE booking_id = $1 ORDER BY id DESC`, [b.id]),
+    getSettings(),
+    gcalState(),
   ]);
+  const enabledReminders = String(st.reminder_hours || '').split(',').map(Number).filter(Boolean);
 
   const fromAds = b.gclid || b.customer_source === 'google_ads';
   const gads = !fromAds ? 'Not a Google Ads lead'
@@ -116,6 +124,24 @@ export default async function BookingPage({ params, searchParams }) {
               </>
             )}
             <p className="sub" style={{ marginTop: 12 }}>🎯 {gads}</p>
+            <div className="row between" style={{ marginTop: 12, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+              <div>
+                <strong>Invoice</strong>
+                {invoices.map((i) => (
+                  <div key={i.id} className="row" style={{ gap: 6 }}><Link href={`/invoices/${i.id}`}>{i.number}</Link> <InvoiceBadge inv={i} /> <span className="sub">{money(i.total_cents)}</span></div>
+                ))}
+                {!invoices.length && <div className="sub">No invoice yet</div>}
+              </div>
+              {!invoices.some((i) => i.status !== 'void') && (
+                <form action={createInvoiceAction}>
+                  <input type="hidden" name="customer_id" value={b.customer_id} /><input type="hidden" name="booking_id" value={b.id} />
+                  <button className="btn ghost sm">Create invoice</button>
+                </form>
+              )}
+            </div>
+            {cal.connected && cal.calendarId && (
+              <p className="sub" style={{ marginTop: 10 }}>📅 Google Calendar: {b.gcal_error ? `couldn’t copy (${b.gcal_error}), retrying` : b.gcal_event_id ? `in “${cal.calendarName}”` : b.status === 'cancelled' ? 'removed' : 'being added…'}</p>
+            )}
           </div>
 
           <div className="card">
@@ -131,13 +157,29 @@ export default async function BookingPage({ params, searchParams }) {
               </select>
               <button className={`btn ${b.confirmation_sent_at ? 'ghost' : ''}`}>{b.confirmation_sent_at ? 'Send again' : 'Send booking confirmation'}</button>
             </form>
-            <div className="stack" style={{ gap: 8, marginBottom: 12 }}>
-              <SendButtons id={b.id} kind="reminder_24h" label="Send reminder now" />
+            <div className="remgrid">
+              {REMINDER_HOURS.map((h) => {
+                const r = reminders.find((x) => x.hours === h);
+                const due = new Date(new Date(b.starts_at).getTime() - h * 3600e3);
+                const on = enabledReminders.includes(h);
+                return (
+                  <div key={h} className={`rem ${r ? 'sent' : ''}`}>
+                    <strong>{h} hr before</strong>
+                    <span className="sub">{r ? `✓ Sent ${fmtDateTime(r.sent_at)}` : !on ? 'Switched off' : due < new Date() ? 'Skipped (booked too late)' : `Due ${fmtDateTime(due)}`}</span>
+                  </div>
+                );
+              })}
             </div>
-            <p className="sub">
-              Automatic reminders: 24 hr {b.reminder_24h_sent_at ? `sent ${fmtDateTime(b.reminder_24h_sent_at)}` : 'pending'} ·
-              2 hr {b.reminder_2h_sent_at ? `sent ${fmtDateTime(b.reminder_2h_sent_at)}` : 'pending'}
-            </p>
+            <form action={sendBookingMsg} className="row" style={{ marginBottom: 12 }}>
+              <input type="hidden" name="id" value={b.id} />
+              <select name="kind" defaultValue="reminder_24h" style={{ width: 190 }}>
+                {REMINDER_HOURS.map((h) => <option key={h} value={`reminder_${h}h`}>{h}-hour reminder</option>)}
+              </select>
+              <select name="channels" defaultValue="both" style={{ width: 130 }}>
+                <option value="both">SMS + email</option><option value="sms">SMS only</option><option value="email">Email only</option>
+              </select>
+              <button className="btn ghost sm">Send now</button>
+            </form>
             <div className="list">
               {messages.map((m) => (
                 <div key={m.id}>

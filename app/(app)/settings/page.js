@@ -7,19 +7,26 @@ import { getSettings } from '@/lib/settings';
 import { getTemplates, DEFAULT_TEMPLATES, TEMPLATE_KINDS, PLACEHOLDERS } from '@/lib/templates';
 import { WEEKDAYS } from '@/lib/availability';
 import { textmagicSenders } from '@/lib/providers';
+import { getBusiness, BUSINESS_FIELDS } from '@/lib/business';
+import { gcalState, gcalConfigured, listCalendars } from '@/lib/gcal';
+import { REMINDER_HOURS } from '@/lib/templates';
 import { Flash } from '@/components/ui';
 import TemplateEditor from '@/components/TemplateEditor';
 import {
   saveService, sendTest, saveTechnician, saveBookingTimes, saveTemplate, resetTemplate, saveSmsFrom,
+  saveBusiness, saveReminders, chooseCalendarAction, disconnectCalendarAction,
 } from '../actions';
 
 const TABS = [
   ['general', 'General'],
+  ['business', 'Business details'],
   ['technicians', 'Technicians'],
   ['times', 'Booking times'],
   ['services', 'Services & prices'],
+  ['reminders', 'Reminders'],
   ['templates', 'Message templates'],
   ['sms', 'SMS number'],
+  ['calendar', 'Google Calendar'],
 ];
 
 function Check({ ok, label, hint }) {
@@ -51,13 +58,16 @@ export default async function Settings({ searchParams }) {
       {tab === 'services' && <Services />}
       {tab === 'templates' && <Templates selected={sp.t} />}
       {tab === 'sms' && <Sms />}
+      {tab === 'business' && <Business />}
+      {tab === 'reminders' && <Reminders />}
+      {tab === 'calendar' && <Calendar />}
     </>
   );
 }
 
 async function General() {
   const u = config.appUrl;
-  const st = await getSettings();
+  const [st, biz, cal] = await Promise.all([getSettings(), getBusiness(), gcalState()]);
   return (
     <div className="split">
       <div className="card">
@@ -68,10 +78,11 @@ async function General() {
           <Check ok={!!config.textmagic.webhookSecret} label="SMS replies (TextMagic callback)" hint="TEXTMAGIC_WEBHOOK_SECRET + callback address below" />
           <Check ok={integrations.email()} label="Email (Resend)" hint={config.email.from || 'RESEND_API_KEY, EMAIL_FROM'} />
           <Check ok={integrations.stripe()} label="Card payments (Stripe)" hint="STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET" />
-          <Check ok={integrations.bank()} label="Bank transfer details" hint={integrations.bank() ? `${config.bank.accountName} · BSB ${config.bank.bsb} · ${config.bank.accountNumber}` : 'BANK_ACCOUNT_NAME, BANK_BSB, BANK_ACCOUNT_NUMBER'} />
+          <Check ok={biz.hasBank} label="Bank transfer details" hint={biz.hasBank ? `${biz.bank_account_name} · BSB ${biz.bank_bsb} · ${biz.bank_account_number}` : 'Add them in Business details'} />
+          <Check ok={cal.connected && !!cal.calendarId} label="Google Calendar" hint={cal.calendarName ? `Bookings go into “${cal.calendarName}”` : 'Connect it in the Google Calendar tab'} />
           <Check ok={integrations.googleLogin()} label="Sign in with Google" hint="GOOGLE_LOGIN_CLIENT_ID, GOOGLE_LOGIN_CLIENT_SECRET" />
           <Check ok={integrations.googleAds()} label="Google Ads conversions" hint={`Sends jobs when ${config.googleAds.trigger === 'booked' ? 'booked' : 'paid'}`} />
-          <Check ok={config.reminders.enabled} label="Automatic reminders" hint="24 hr and 2 hr before each booking" />
+          <Check ok={config.reminders.enabled && st.reminder_hours !== ''} label="Automatic reminders" hint={st.reminder_hours ? `${st.reminder_hours.split(',').map((h) => `${h} hr`).join(', ')} before each job` : 'All off'} />
         </div>
       </div>
       <div className="stack">
@@ -80,6 +91,7 @@ async function General() {
           <div className="field"><label>TextMagic inbound messages callback</label><code>{u}/api/webhooks/textmagic?secret={config.textmagic.webhookSecret ? '•••• (your TEXTMAGIC_WEBHOOK_SECRET)' : 'SET_TEXTMAGIC_WEBHOOK_SECRET'}</code></div>
           <div className="field"><label>Stripe webhook endpoint</label><code>{u}/api/webhooks/stripe</code></div>
           <div className="field"><label>Google sign-in redirect URI</label><code>{u}/api/auth/google/callback</code></div>
+          <div className="field"><label>Google Calendar redirect URI</label><code>{u}/api/google-calendar/callback</code></div>
         </div>
         <form action={sendTest} className="card">
           <h2>Send a test</h2>
@@ -199,9 +211,12 @@ async function Services() {
               <input name="price" defaultValue={(s.price_cents / 100).toFixed(2)} style={{ width: 100 }} title="Price $" />
               <input name="duration_minutes" type="number" defaultValue={s.duration_minutes} style={{ width: 90 }} title="Minutes" />
               <select name="is_active" defaultValue={String(s.is_active)} style={{ width: 110 }}><option value="true">Active</option><option value="false">Hidden</option></select>
-              <button className="btn grey sm">Save</button>
               <span className="sub">{money(s.price_cents)} · {s.duration_minutes} min</span>
             </div>
+            <div className="field" style={{ marginTop: 8 }}><label>How the customer should get ready (used in reminders as {'{prep_instructions}'})</label>
+              <textarea name="prep_instructions" defaultValue={s.prep_instructions || ''} style={{ minHeight: 60 }}
+                placeholder="e.g. Please vacuum, move small items off the floor and keep pets away until the carpet is dry." /></div>
+            <button className="btn grey sm">Save</button>
           </form>
         ))}
         <form action={saveService}>
@@ -277,5 +292,116 @@ async function Sms() {
       </label>
       <button className="btn">Save</button>
     </form>
+  );
+}
+
+async function Business() {
+  const b = await getBusiness();
+  const field = (k) => BUSINESS_FIELDS.find((f) => f[0] === k)[1];
+  return (
+    <form action={saveBusiness} className="split">
+      <div className="card">
+        <h2>Your business</h2>
+        <p className="sub">Shown at the top of every invoice and used in messages.</p>
+        <div className="fields">
+          {['name', 'legal_name', 'abn', 'phone', 'email', 'website'].map((k) => (
+            <div key={k} className="field"><label>{field(k)}</label><input name={k} defaultValue={b[k] || ''} /></div>
+          ))}
+        </div>
+        <div className="field"><label>{field('address')}</label><textarea name="address" defaultValue={b.address || ''} style={{ minHeight: 60 }} /></div>
+        <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" name="gst_registered" defaultChecked={b.gst} /> Registered for GST (invoices say &quot;Tax invoice&quot; and show the GST included)</label>
+      </div>
+      <div className="stack">
+        <div className="card">
+          <h2>Bank details for payments</h2>
+          <p className="sub">Printed on invoices and the payment page, with the invoice or booking number as the reference.</p>
+          <div className="field"><label>{field('bank_account_name')}</label><input name="bank_account_name" defaultValue={b.bank_account_name || ''} /></div>
+          <div className="fields">
+            <div className="field"><label>{field('bank_bsb')}</label><input name="bank_bsb" defaultValue={b.bank_bsb || ''} placeholder="062-000" /></div>
+            <div className="field"><label>{field('bank_account_number')}</label><input name="bank_account_number" defaultValue={b.bank_account_number || ''} /></div>
+          </div>
+        </div>
+        <div className="card">
+          <h2>Invoices</h2>
+          <div className="field"><label>{field('invoice_terms_days')}</label><input name="invoice_terms_days" type="number" min="0" max="90" defaultValue={b.invoice_terms_days} style={{ width: 120 }} /></div>
+          <div className="field"><label>{field('invoice_notes')}</label><textarea name="invoice_notes" defaultValue={b.invoice_notes || ''} style={{ minHeight: 60 }} /></div>
+          <button className="btn">Save business details</button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+async function Reminders() {
+  const st = await getSettings();
+  const on = String(st.reminder_hours || '').split(',').map(Number);
+  return (
+    <form action={saveReminders} className="card" style={{ maxWidth: 720 }}>
+      <h2>Automatic reminders</h2>
+      <p className="sub">Sent by SMS and email before every booking. Each one includes how to get ready (from the service) and the access details on the lead. Change the wording in <Link href="/settings?tab=templates&t=reminder_48h">Message templates</Link>.</p>
+      {REMINDER_HOURS.map((h) => (
+        <label key={h} className="radio">
+          <input type="checkbox" name="reminder_hours" value={h} defaultChecked={on.includes(h)} />
+          <div><strong>{h} hour{h === 1 ? '' : 's'} before</strong>
+            <div className="sub">{{ 48: 'Two days before: what to expect and how to get ready.', 24: 'The day before: preparation and access details.', 8: 'Morning of the job: parking, access and pets.', 1: '“Technician on the way” with arrival time.' }[h]}</div></div>
+        </label>
+      ))}
+      <p className="sub">If a job is booked too late for a reminder (for example 30 hours ahead), that one is skipped and the next one goes out. Moving a booking to a new time sends them again.</p>
+      <button className="btn">Save</button>
+    </form>
+  );
+}
+
+async function Calendar() {
+  const st = await gcalState();
+  const ready = gcalConfigured();
+  let cals = [], err = null;
+  if (st.connected) { try { cals = await listCalendars(); } catch (e) { err = e.message; } }
+  const counts = (await q(`SELECT count(*) FILTER (WHERE gcal_event_id IS NOT NULL)::int AS synced,
+                                  count(*) FILTER (WHERE gcal_error IS NOT NULL)::int AS failed
+                             FROM bookings WHERE status <> 'cancelled' AND starts_at > now() - interval '30 days'`))[0];
+  return (
+    <div className="split">
+      <div className="card">
+        <h2>Google Calendar</h2>
+        <p className="sub">Every booking is added to a Google Calendar automatically, and updated or removed when it&apos;s changed or cancelled. Each event has the customer, address, technician, price, job details and a link back to the booking.</p>
+        {st.error && <div className="flash err">{st.error}</div>}
+        {err && <div className="flash err">Couldn&apos;t load your calendars: {err}</div>}
+        {!ready && (
+          <div className="flash err">Google isn&apos;t set up yet. Follow the steps on the right, then come back here.</div>
+        )}
+        {ready && !st.connected && (
+          <a className="btn" href="/api/google-calendar/connect">Connect Google Calendar</a>
+        )}
+        {st.connected && (
+          <>
+            <p>Connected to <strong>{st.email || 'Google'}</strong>{st.calendarName ? <> · bookings go into <strong>{st.calendarName}</strong></> : ''}</p>
+            {st.calendarId && <p className="sub">{counts.synced} upcoming booking{counts.synced === 1 ? '' : 's'} in Google Calendar{counts.failed ? ` · ${counts.failed} couldn’t be copied (retrying every 5 minutes)` : ''}.</p>}
+            <form action={chooseCalendarAction} className="stack" style={{ gap: 6, marginBottom: 14 }}>
+              <label>Which calendar should bookings go into?</label>
+              {cals.map((c) => (
+                <label key={c.id} className="radio">
+                  <input type="radio" name="calendar_id" value={c.id} defaultChecked={c.id === st.calendarId} />
+                  <div><span className="tdot" style={{ background: c.color || '#1f6feb' }} /><strong>{c.name}</strong>{c.primary ? <span className="sub"> (main calendar)</span> : ''}</div>
+                </label>
+              ))}
+              <div><button className="btn">Use this calendar</button></div>
+            </form>
+            <form action={disconnectCalendarAction}><button className="btn grey sm">Disconnect</button></form>
+          </>
+        )}
+      </div>
+      <div className="card">
+        <h2>One-time set-up</h2>
+        <ol className="steps-list">
+          <li>Go to <strong>console.cloud.google.com</strong> and create a project (or use the one for Sign in with Google).</li>
+          <li><strong>APIs &amp; Services → Library</strong>: enable <strong>Google Calendar API</strong>.</li>
+          <li><strong>OAuth consent screen</strong>: add the scopes <code>calendar.events</code> and <code>calendar.calendarlist.readonly</code>. If you use Google Workspace, choose <strong>Internal</strong>; otherwise add your Google account as a <strong>test user</strong>.</li>
+          <li><strong>Credentials → OAuth client ID (Web application)</strong>. Add this redirect URI:<br /><code>{config.appUrl}/api/google-calendar/callback</code></li>
+          <li>In Hostinger, add the environment variables <code>GOOGLE_LOGIN_CLIENT_ID</code> and <code>GOOGLE_LOGIN_CLIENT_SECRET</code> (the same ones Sign in with Google uses), then redeploy.</li>
+          <li>Come back here and click <strong>Connect Google Calendar</strong>.</li>
+        </ol>
+      </div>
+    </div>
   );
 }

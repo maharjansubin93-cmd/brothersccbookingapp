@@ -39,6 +39,7 @@ export default async function AppLayout({ children }) {
             <NavLink href="/leads">Leads</NavLink>
             <NavLink href="/bookings">Bookings</NavLink>
             <NavLink href="/calendar">Calendar</NavLink>
+            <NavLink href="/invoices">Invoices</NavLink>
             <NavLink href="/messages">Messages {unread > 0 && <span className="count">{unread}</span>}</NavLink>
             <NavLink href="/staff">Staff</NavLink>
             {user.role === 'admin' && <NavLink href="/settings">Settings</NavLink>}

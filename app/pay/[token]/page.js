@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { one } from '@/lib/db';
 import { config, integrations } from '@/lib/config';
+import { getBusiness } from '@/lib/business';
 import { money, fmtDate, bookingRef } from '@/lib/format';
 import { loadBooking } from '@/lib/messaging';
 import { createCheckout } from '@/lib/payments';
@@ -26,12 +27,12 @@ export default async function PayPage({ params, searchParams }) {
   const sp = await searchParams;
   const b = await findBooking(token);
   if (!b) notFound();
-  const k = config.bank;
+  const biz = await getBusiness();
 
   return (
     <div className="center">
       <div className="card narrow">
-        <h1>{config.business.name}</h1>
+        <h1>{biz.name}</h1>
         <p className="sub" style={{ marginBottom: 16 }}>Invoice {bookingRef(b.id)}</p>
         <div className="list" style={{ marginBottom: 16 }}>
           <div className="row between"><span>{b.service_name || 'Service'}</span><span>{money(b.price_cents)}</span></div>
@@ -52,13 +53,13 @@ export default async function PayPage({ params, searchParams }) {
                 <button className="btn" style={{ width: '100%', justifyContent: 'center', padding: 12 }}>Pay {money(b.price_cents)} by card</button>
               </form>
             )}
-            {integrations.bank() && (
+            {biz.hasBank && (
               <div className="card" style={{ background: '#f8fafc' }}>
                 <h3>Or pay by bank transfer</h3>
                 <div className="list">
-                  {k.accountName && <div className="row between"><span className="sub">Account name</span><span>{k.accountName}</span></div>}
-                  <div className="row between"><span className="sub">BSB</span><span>{k.bsb}</span></div>
-                  <div className="row between"><span className="sub">Account number</span><span>{k.accountNumber}</span></div>
+                  {biz.bank_account_name && <div className="row between"><span className="sub">Account name</span><span>{biz.bank_account_name}</span></div>}
+                  <div className="row between"><span className="sub">BSB</span><span>{biz.bank_bsb}</span></div>
+                  <div className="row between"><span className="sub">Account number</span><span>{biz.bank_account_number}</span></div>
                   <div className="row between"><span className="sub">Reference</span><strong>{bookingRef(b.id)}</strong></div>
                 </div>
                 <p className="sub" style={{ marginTop: 8 }}>Please use the reference so we can match your payment.</p>
@@ -66,7 +67,7 @@ export default async function PayPage({ params, searchParams }) {
             )}
           </>
         )}
-        {config.business.phone && <p className="sub" style={{ marginTop: 16 }}>Questions? Call {config.business.phone}</p>}
+        {biz.phone && <p className="sub" style={{ marginTop: 16 }}>Questions? Call {biz.phone}</p>}
       </div>
     </div>
   );
