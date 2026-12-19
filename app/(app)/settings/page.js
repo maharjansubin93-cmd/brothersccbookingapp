@@ -10,11 +10,13 @@ import { textmagicSenders } from '@/lib/providers';
 import { getBusiness, BUSINESS_FIELDS } from '@/lib/business';
 import { gcalState, gcalConfigured, listCalendars } from '@/lib/gcal';
 import { REMINDER_HOURS } from '@/lib/templates';
+import { demoCount } from '@/lib/demo';
+import ConfirmButton from '@/components/ConfirmButton';
 import { Flash } from '@/components/ui';
 import TemplateEditor from '@/components/TemplateEditor';
 import {
   saveService, sendTest, saveTechnician, saveBookingTimes, saveTemplate, resetTemplate, saveSmsFrom,
-  saveBusiness, saveReminders, chooseCalendarAction, disconnectCalendarAction,
+  saveBusiness, saveReminders, chooseCalendarAction, disconnectCalendarAction, addDemoAction, removeDemoAction,
 } from '../actions';
 
 const TABS = [
@@ -67,7 +69,7 @@ export default async function Settings({ searchParams }) {
 
 async function General() {
   const u = config.appUrl;
-  const [st, biz, cal] = await Promise.all([getSettings(), getBusiness(), gcalState()]);
+  const [st, biz, cal, demo] = await Promise.all([getSettings(), getBusiness(), gcalState(), demoCount()]);
   return (
     <div className="split">
       <div className="card">
@@ -92,6 +94,17 @@ async function General() {
           <div className="field"><label>Stripe webhook endpoint</label><code>{u}/api/webhooks/stripe</code></div>
           <div className="field"><label>Google sign-in redirect URI</label><code>{u}/api/auth/google/callback</code></div>
           <div className="field"><label>Google Calendar redirect URI</label><code>{u}/api/google-calendar/callback</code></div>
+        </div>
+        <div className="card">
+          <h2>Sample data</h2>
+          <p className="sub">Adds 10 sample leads (Australian names, Sydney suburbs) and books 5 of them over the next few days, so you can try everything out. They use ACMA&apos;s fictional phone numbers and example.com emails, are marked &quot;Sample&quot;, and never get any texts or emails.</p>
+          <p>{demo.leads ? <><strong>{demo.leads}</strong> sample leads and <strong>{demo.bookings}</strong> sample bookings in the system.</> : 'No sample data yet.'}</p>
+          <div className="row">
+            <form action={addDemoAction}><button className="btn ghost">Add 10 sample leads + 5 bookings</button></form>
+            {demo.leads > 0 && (
+              <form action={removeDemoAction}><ConfirmButton message="Remove all sample leads and their bookings, invoices and messages?">Remove sample data</ConfirmButton></form>
+            )}
+          </div>
         </div>
         <form action={sendTest} className="card">
           <h2>Send a test</h2>

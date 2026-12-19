@@ -18,6 +18,7 @@ import { syncBooking, removeEvent, chooseCalendar, disconnect as disconnectCalen
 import { createInvoice, saveInvoice, markInvoicePaid } from '@/lib/invoices';
 import { BUSINESS_FIELDS, clearBusinessCache } from '@/lib/business';
 import { REMINDER_HOURS } from '@/lib/templates';
+import { addDemoData, removeDemoData } from '@/lib/demo';
 import { money, fmtDateTime, sourceLabel, durationLabel } from '@/lib/format';
 
 const s = (fd, k) => String(fd.get(k) ?? '').trim();
@@ -663,4 +664,20 @@ export async function voidInvoiceAction(fd) {
   if (inv) await logActivity({ customerId: inv.customer_id, invoiceId: id, userId: user.id, action: 'Invoice voided', details: inv.number });
   revalidatePath('/invoices');
   go(`/invoices/${id}`, inv ? 'ok' : 'err', inv ? 'Invoice voided' : 'Paid invoices can’t be voided');
+}
+
+/* ---------- Sample data ---------- */
+
+export async function addDemoAction() {
+  const user = await requireAdmin();
+  const r = await addDemoData(user.id);
+  revalidatePath('/', 'layout');
+  go('/settings', 'ok', `Added ${r.leads} sample leads and ${r.bookings} sample bookings. They're marked "Sample" and never get texts or emails.`);
+}
+
+export async function removeDemoAction() {
+  await requireAdmin();
+  const n = await removeDemoData();
+  revalidatePath('/', 'layout');
+  go('/settings', 'ok', `Removed ${n} sample leads and their bookings, invoices and messages.`);
 }

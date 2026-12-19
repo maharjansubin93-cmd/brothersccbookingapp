@@ -73,6 +73,7 @@ export default async function LeadPage({ params, searchParams }) {
           <div className="row">
             <LeadStatus s={c.status} /><span className="sub">{sourceLabel(c.source)}{c.campaign ? ` · ${c.campaign}` : ''}</span>
             {c.gclid && <span className="badge blue">Google Ads click</span>}
+            {c.is_demo && <span className="badge amber">Sample: never messaged</span>}
             <span className="sub">· {displayPhone(c.phone) || 'no mobile'} · {c.email || 'no email'}</span>
           </div>
         </div>

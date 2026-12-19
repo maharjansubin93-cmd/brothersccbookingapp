@@ -51,7 +51,7 @@ export default async function Leads({ searchParams }) {
               {items.slice(0, 100).map((c) => (
                 <Link key={c.id} href={`/leads/${c.id}`} className="lead">
                   <div className="row between">
-                    <span className="nm">{c.name}</span>
+                    <span className="nm">{c.name}{c.is_demo && <span className="badge" style={{ marginLeft: 6 }}>Sample</span>}</span>
                     {c.unread > 0 && <span className="count">{c.unread}</span>}
                   </div>
                   <div className="meta">{displayPhone(c.phone) || c.email || 'no contact'}</div>
