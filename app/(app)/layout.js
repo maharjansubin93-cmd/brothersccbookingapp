@@ -5,12 +5,14 @@ import { unreadCount } from '@/lib/messaging';
 import Heartbeat from '@/components/Heartbeat';
 import NavLink from '@/components/NavLink';
 import Logo from '@/components/Logo';
+import { rememberAppUrl } from '@/lib/appurl';
 import { logout } from './actions';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AppLayout({ children }) {
   const user = await requireUser();
+  await rememberAppUrl();
   const unread = await unreadCount();
   const name = config.appName.replace(/ System$/, '');
   return (

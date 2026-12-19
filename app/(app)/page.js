@@ -1,3 +1,4 @@
+import { requireUser } from '@/lib/auth';
 import Link from 'next/link';
 import { q, one } from '@/lib/db';
 import { ONLINE_SQL } from '@/lib/auth';
@@ -5,9 +6,11 @@ import { config } from '@/lib/config';
 import { money, fmtTime, fmtDate, dayKey, displayPhone, timeAgo } from '@/lib/format';
 import Presence from '@/components/Presence';
 import LeadSourceChart from '@/components/LeadSourceChart';
-import { PayBadge, LeadStatus, sourceLabel } from '@/components/ui';
+import { PayBadge, LeadStatus, sourceLabel, Flash } from '@/components/ui';
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }) {
+  const sp = await searchParams;
+  await requireUser(); // every page checks the sign-in itself
   const tz = config.timezone;
   const [stats, upcoming, leads, staff] = await Promise.all([
     one(
@@ -39,6 +42,7 @@ export default async function Dashboard() {
       <div className="pagehead">
         <div><h1>Dashboard</h1><div className="sub">{fmtDate(new Date())}</div></div>
       </div>
+      <Flash sp={sp} />
 
       <div className="grid g4" style={{ marginBottom: 16 }}>
         <div className="card stat"><div className="n">{stats.today}</div><div className="l">Jobs today</div></div>

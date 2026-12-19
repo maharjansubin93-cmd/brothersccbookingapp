@@ -28,6 +28,8 @@ Built with Next.js + PostgreSQL. Runs on **Railway** or **Hostinger** (Node.js w
 - **No secrets in the code or on GitHub.** Every password, API key, bank detail and database
   address is an *environment variable* entered on your host (Railway / Hostinger), never in a file.
   `.gitignore` blocks `.env` files from being uploaded. `.env.example` only lists the *names*.
+- **First-run set-up page** creates the first admin only while there are no accounts at all, then
+  closes for good. Open your new site and create your admin straight after the first deploy.
 - **Staff passwords** are stored as bcrypt hashes. Nobody, not even an admin, can read them.
   Minimum 10 characters.
 - **Lockout:** 5 wrong passwords for an account (or 20 from one internet address) locks it for
@@ -59,30 +61,35 @@ Built with Next.js + PostgreSQL. Runs on **Railway** or **Hostinger** (Node.js w
 
 ## Deploy
 
-### Option A: Railway (simplest, database included)
-1. Railway → **New Project → Deploy from GitHub repo** → pick the repo.
-2. **+ New → Database → PostgreSQL**.
-3. App service → **Variables**: add the required ones from `.env.example`
-   (`DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, `SESSION_SECRET`, `APP_URL`, `ADMIN_*`).
-4. **Settings → Networking → Generate Domain** or add your own (e.g. `system.brotherscc.com.au`).
+**To start you only need one setting: `DATABASE_URL`.** Everything else is optional and can be
+added later, one feature at a time (SMS, email, card payments, Google sign-in, Google Ads).
 
-### Option B: Hostinger (Business or Cloud plan)
-Hostinger's built-in database is MySQL; this app needs **PostgreSQL**, so use a free/cheap hosted
-Postgres such as **Supabase** (Hostinger's Node.js dashboard has a Supabase connect wizard) or Neon.
-1. Create the Postgres database (Supabase → Project → *Connect* → copy the connection string).
-2. hPanel → **Websites → Add Website → Node.js web app → Connect with GitHub** → pick the repo.
-   Framework: Next.js · Node 22 · build `npm run build` · start `npm start`.
-3. Add the environment variables from `.env.example` in the app's settings.
-   Set `DATABASE_URL` to the Supabase string and `PGSSL=true`.
-4. Point your subdomain at it and set `APP_URL` to that address.
+### Option A: Hostinger (Business or Cloud plan)
+Hostinger's built-in database is MySQL; this app needs **PostgreSQL**, so get a free one from **Supabase**:
+1. https://supabase.com → New project (region: Sydney) → set a database password and save it.
+2. Project → **Connect** → copy the connection string (Session pooler / URI) and put your
+   database password into it where it says `[YOUR-PASSWORD]`.
+3. hPanel → **Websites → Add Website → Node.js web app → Connect with GitHub** → pick this repo.
+   Framework Next.js · Node 22 · build `npm run build` · start `npm start`.
+4. When it asks for environment variables, add just one:
+   `DATABASE_URL` = the Supabase string from step 2. Deploy.
+5. Open your site. The first visit shows a **set-up page**: create your admin login. That's it.
 
-On either host the app creates its database tables and your first admin by itself on start-up.
-After your first sign-in, change your password on the **Staff** page and delete `ADMIN_PASSWORD`
-from the variables.
+### Option B: Railway
+1. Railway → **New Project → Deploy from GitHub repo**, then **+ New → Database → PostgreSQL**.
+2. App service → **Variables** → `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`.
+3. **Settings → Networking → Generate Domain**, open it, and create your admin login.
 
-> Reminders are sent by a timer inside the app. If your host ever puts the app to sleep, set up a
+### What the app sets up by itself
+- Database tables and starter services (carpet + pest), on every start.
+- A random secret key for sign-in sessions, kept in the database. Set `SESSION_SECRET` only if you want to choose it.
+- Its own web address (for payment links in SMS/email), learned the first time staff use it.
+  Set `APP_URL` if you'd rather fix it, e.g. `https://system.brotherscc.com.au`.
+- SSL for hosted databases like Supabase.
+
+> Reminders are sent by a timer inside the app. If your host ever puts the app to sleep, add a
 > cron job (Hostinger hPanel → Advanced → Cron Jobs) every 5 minutes calling
-> `curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://YOUR-APP/api/cron`.
+> `curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://YOUR-APP/api/cron` (and set `CRON_SECRET`).
 
 ---
 
@@ -150,7 +157,7 @@ Variables: `GOOGLE_ADS_DEVELOPER_TOKEN` (manager account → API Center; approva
 
 ```bash
 npm install
-cp .env.example .env.local   # fill in at least DATABASE_URL, SESSION_SECRET, ADMIN_*
+cp .env.example .env.local   # fill in DATABASE_URL
 npm run dev                  # http://localhost:3000
 ```
 

@@ -1,3 +1,4 @@
+import { requireUser } from '@/lib/auth';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { money, fmtTime, fmtDate, dayKey } from '@/lib/format';
@@ -12,6 +13,7 @@ const VIEWS = {
 };
 
 export default async function Bookings({ searchParams }) {
+  await requireUser(); // every page checks the sign-in itself
   const sp = await searchParams;
   const view = VIEWS[sp.view] ? sp.view : 'upcoming';
   const staffFilter = parseInt(sp.staff, 10) || null;

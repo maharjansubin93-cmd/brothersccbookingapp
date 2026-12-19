@@ -1,15 +1,13 @@
 import { NextResponse } from 'next/server';
-import { SESSION_COOKIE, readSessionToken } from './lib/session.js';
 
-// Pages and endpoints reachable without signing in.
-const PUBLIC = ['/login', '/pay', '/api/auth/google', '/api/webhooks', '/api/leads/public', '/api/cron', '/robots.txt'];
+// Quick gate: sends visitors without a session cookie to the sign-in page.
+// The cookie itself is fully checked on the server for every page, action and API call.
+const PUBLIC = ['/login', '/setup', '/pay', '/api/auth/google', '/api/webhooks', '/api/leads/public', '/api/cron', '/robots.txt'];
 
-export async function middleware(req) {
+export function middleware(req) {
   const { pathname } = req.nextUrl;
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(p + '/'))) return NextResponse.next();
-
-  const ok = await readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
-  if (ok) return NextResponse.next();
+  if (req.cookies.get('session')?.value) return NextResponse.next();
 
   if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
   const url = req.nextUrl.clone();
@@ -19,5 +17,5 @@ export async function middleware(req) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|logo.png).*)'],
 };

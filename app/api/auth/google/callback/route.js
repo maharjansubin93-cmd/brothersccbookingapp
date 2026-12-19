@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { config, integrations } from '@/lib/config';
+import { requestUrl } from '@/lib/appurl';
 import { q } from '@/lib/db';
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from '@/lib/session';
 import { activeUserByEmail, clientIp, recordAttempt } from '@/lib/login';
@@ -8,8 +9,9 @@ import { activeUserByEmail, clientIp, recordAttempt } from '@/lib/login';
 // Step 2 of "Sign in with Google": Google sends the person back here.
 // Only people already added on the Staff page (same email) can get in.
 export async function GET(req) {
+  const base = await requestUrl();
   const fail = (code) => {
-    const res = NextResponse.redirect(`${config.appUrl}/login?err=${code}`);
+    const res = NextResponse.redirect(`${base}/login?err=${code}`);
     res.cookies.delete({ name: 'g_state', path: '/api/auth/google' });
     return res;
   };
@@ -31,7 +33,7 @@ export async function GET(req) {
       code: sp.get('code'),
       client_id: config.googleLogin.clientId,
       client_secret: config.googleLogin.clientSecret,
-      redirect_uri: `${config.appUrl}/api/auth/google/callback`,
+      redirect_uri: `${base}/api/auth/google/callback`,
       grant_type: 'authorization_code',
     }),
   });
@@ -53,7 +55,7 @@ export async function GET(req) {
   }
   await recordAttempt(email, ip, true, 'google');
   await q(`UPDATE users SET last_seen_at = now() WHERE id = $1`, [user.id]);
-  const res = NextResponse.redirect(`${config.appUrl}/`);
+  const res = NextResponse.redirect(`${base}/`);
   res.cookies.set(SESSION_COOKIE, await createSessionToken(user.id), sessionCookieOptions);
   res.cookies.delete({ name: 'g_state', path: '/api/auth/google' });
   return res;

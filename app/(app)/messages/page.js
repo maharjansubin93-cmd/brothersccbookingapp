@@ -1,9 +1,11 @@
+import { requireUser } from '@/lib/auth';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { fmtDateTime, displayPhone } from '@/lib/format';
 import { markAllRead } from '../actions';
 
 export default async function Messages({ searchParams }) {
+  await requireUser(); // every page checks the sign-in itself
   const sp = await searchParams;
   const all = sp.view === 'all';
   const rows = await q(

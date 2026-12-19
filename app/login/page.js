@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import { redirect } from 'next/navigation';
 import { config, integrations } from '@/lib/config';
 import Logo from '@/components/Logo';
+import NoDatabase from '@/components/NoDatabase';
+import { one } from '@/lib/db';
 import { getUser } from '@/lib/auth';
 import { activeUserByEmail, clientIp, isLockedOut, recordAttempt, startSession } from '@/lib/login';
 
@@ -50,6 +52,13 @@ function GoogleG() {
 }
 
 export default async function LoginPage({ searchParams }) {
+  let users;
+  try {
+    users = (await one(`SELECT count(*)::int AS n FROM users`)).n;
+  } catch (e) {
+    return <NoDatabase error={e.message} />;
+  }
+  if (users === 0) redirect('/setup'); // brand-new install: create the first admin
   if (await getUser()) redirect('/');
   const sp = await searchParams;
   const err = ERRORS[sp?.err];

@@ -1,3 +1,4 @@
+import { requireUser } from '@/lib/auth';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { LEAD_STATUSES, displayPhone, timeAgo } from '@/lib/format';
@@ -5,6 +6,7 @@ import { Flash, sourceLabel, SourceSelect } from '@/components/ui';
 import { createLead } from '../actions';
 
 export default async function Leads({ searchParams }) {
+  await requireUser(); // every page checks the sign-in itself
   const sp = await searchParams;
   const search = (sp.q || '').trim();
   const params = [];
