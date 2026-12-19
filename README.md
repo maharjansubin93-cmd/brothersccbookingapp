@@ -14,7 +14,12 @@ Built with Next.js + PostgreSQL. Runs on **Railway** or **Hostinger** (Node.js w
 |---|---|
 | **Leads (CRM)** | Staff enter every enquiry by hand: name, mobile, email, address and **where they found us** (required). Board with stages New → Contacted → Quoted → Booked → Completed → Lost. Notes and full SMS/email history per customer. |
 | **Live lead-source chart** | Dashboard chart of leads by source (Facebook, Google Ads, Google search/Maps, Instagram, TikTok, referral…) for today / 7 / 30 / 90 days / 12 months. Refreshes every 20 seconds. Hover a bar for booked % and money paid; switch to a table view. |
-| **Bookings** | Staff book jobs (carpet or pest): service, staff member, date/time, address, price, notes. |
+| **Bookings** | Staff book jobs (carpet or pest): service, technician, date/time, address, price, notes. |
+| **Technicians** | Settings → Technicians: name, mobile, calendar colour, working hours and days. Jobs are texted to the technician when assigned. |
+| **Free-time picker** | Pick a date and the booking form shows each technician's free start times (inside their hours, with travel time between jobs). Click one to book it. A technician can **never be double-booked**: the server blocks overlapping jobs even if two staff book at once. |
+| **Calendar** | Week view (jobs per day) and Day view (timeline per technician). Click an empty time in Day view to book it. |
+| **Message templates** | Settings → Message templates: edit every SMS/email with `{placeholders}` like `{first_name}`, `{date}`, `{time}`, with a live preview and SMS length counter. |
+| **SMS number** | Settings → SMS number: choose which TextMagic number (or sender name) texts come from. |
 | **SMS & email** | TextMagic from your one number; replies land in **Messages**. Email through Resend. |
 | **Reminders** | Automatic SMS + email 24 hours and 2 hours before each job. |
 | **Payments** | Private payment page per booking with **Pay by card** (Stripe) and **bank transfer** details + reference. |

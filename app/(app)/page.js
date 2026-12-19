@@ -24,9 +24,9 @@ export default async function Dashboard({ searchParams }) {
       [tz]
     ),
     q(
-      `SELECT b.*, c.name AS customer_name, c.phone AS customer_phone, s.name AS service_name, u.name AS staff_name
+      `SELECT b.*, c.name AS customer_name, c.phone AS customer_phone, s.name AS service_name, t.name AS technician_name
          FROM bookings b JOIN customers c ON c.id = b.customer_id
-         LEFT JOIN services s ON s.id = b.service_id LEFT JOIN users u ON u.id = b.staff_id
+         LEFT JOIN services s ON s.id = b.service_id LEFT JOIN technicians t ON t.id = b.technician_id
         WHERE b.status = 'scheduled' AND b.starts_at >= now() - interval '4 hours'
           AND (b.starts_at AT TIME ZONE $1)::date <= (now() AT TIME ZONE $1)::date + 1
         ORDER BY b.starts_at`,
@@ -57,13 +57,13 @@ export default async function Dashboard({ searchParams }) {
 
       <div className="split">
         <div className="card">
-          <h2>Today &amp; tomorrow</h2>
+          <div className="row between"><h2>Today &amp; tomorrow</h2><Link href="/calendar" className="sub">Calendar →</Link></div>
           <div className="list">
             {upcoming.map((b) => (
               <Link key={b.id} href={`/bookings/${b.id}`} className="row between" style={{ color: 'inherit' }}>
                 <div>
                   <strong>{dayKey(b.starts_at) === todayKey ? 'Today' : 'Tomorrow'} {fmtTime(b.starts_at)}</strong> · {b.customer_name}
-                  <div className="sub">{b.service_name || 'Booking'} · {b.address || 'no address'} · {b.staff_name || 'unassigned'}</div>
+                  <div className="sub">{b.service_name || 'Booking'} · {b.address || 'no address'} · {b.technician_name || 'no technician yet'}</div>
                 </div>
                 <div className="row"><span>{money(b.price_cents)}</span><PayBadge b={b} /></div>
               </Link>

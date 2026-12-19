@@ -3,14 +3,15 @@ import { notFound } from 'next/navigation';
 import { q } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { config, integrations } from '@/lib/config';
-import { money, fmtDateTime, toLocalInput, displayPhone, bookingRef } from '@/lib/format';
+import { money, fmtDateTime, toLocalInput, displayPhone, bookingRef, dayKey } from '@/lib/format';
+import { technicianOptions } from '@/lib/availability';
 import { loadBooking } from '@/lib/messaging';
 import { payLink } from '@/lib/templates';
 import { Flash, PayBadge, BookingStatus } from '@/components/ui';
 import BookingFields from '@/components/BookingFields';
 import ConfirmButton from '@/components/ConfirmButton';
 import {
-  updateBooking, setBookingStatus, sendBookingMsg, markBookingPaid, markBookingUnpaid, deleteBooking,
+  updateBooking, setBookingStatus, notifyTechnicianAction, sendBookingMsg, markBookingPaid, markBookingUnpaid, deleteBooking,
 } from '../../actions';
 
 function SendButtons({ id, kind, label }) {
@@ -31,9 +32,9 @@ export default async function BookingPage({ params, searchParams }) {
   const user = await requireUser();
   const b = await loadBooking(parseInt(id, 10) || 0);
   if (!b) notFound();
-  const [services, staff, messages] = await Promise.all([
+  const [services, technicians, messages] = await Promise.all([
     q(`SELECT * FROM services WHERE is_active OR id = $1 ORDER BY name`, [b.service_id || 0]),
-    q(`SELECT id, name FROM users WHERE is_active OR id = $1 ORDER BY name`, [b.staff_id || 0]),
+    technicianOptions().then((t) => t.filter((x) => x.is_active || x.id === b.technician_id)),
     q(`SELECT * FROM messages WHERE booking_id = $1 ORDER BY created_at DESC`, [b.id]),
   ]);
 
@@ -74,6 +75,19 @@ export default async function BookingPage({ params, searchParams }) {
             <p><Link href={`/leads/${b.customer_id}`}><strong>{b.customer_name}</strong></Link></p>
             <p className="sub">{displayPhone(b.customer_phone) || 'no mobile'} · {b.customer_email || 'no email'}</p>
             <p className="sub">{b.address || 'no address'}</p>
+          </div>
+
+          <div className="card">
+            <h2>Technician</h2>
+            {b.technician_name ? (
+              <div className="row between">
+                <div className="row"><span className="tdot" style={{ background: b.technician_color }} /><strong>{b.technician_name}</strong>
+                  <span className="sub">{displayPhone(b.technician_phone) || 'no mobile saved'}</span></div>
+                {b.technician_phone && (
+                  <form action={notifyTechnicianAction}><input type="hidden" name="id" value={b.id} /><button className="btn ghost sm">Text job to {b.technician_name}</button></form>
+                )}
+              </div>
+            ) : <p className="sub">Not assigned yet. Pick a technician and time under <strong>Edit booking</strong>.</p>}
           </div>
 
           <div className="card">
@@ -133,10 +147,12 @@ export default async function BookingPage({ params, searchParams }) {
           <form action={updateBooking} className="card">
             <h2>Edit booking</h2>
             <input type="hidden" name="id" value={b.id} />
-            <BookingFields services={services} staff={staff} d={{
-              service_id: b.service_id, staff_id: b.staff_id, starts_at: toLocalInput(b.starts_at),
+            <BookingFields services={services} technicians={technicians} bookingId={b.id} today={dayKey(new Date())} d={{
+              service_id: b.service_id, technician_id: b.technician_id,
+              date: toLocalInput(b.starts_at).slice(0, 10), time: toLocalInput(b.starts_at).slice(11, 16),
               duration: b.duration_minutes, price: (b.price_cents / 100).toFixed(2), address: b.address, notes: b.notes,
             }} />
+            <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" name="notify_technician" defaultChecked /> If the technician or time changes, text the job to the technician</label>
             <button className="btn">Save changes</button>
           </form>
           {user.role === 'admin' && (

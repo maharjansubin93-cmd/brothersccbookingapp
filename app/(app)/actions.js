@@ -9,8 +9,10 @@ import { requireUser, requireAdmin } from '@/lib/auth';
 import { SESSION_COOKIE } from '@/lib/session';
 import { config } from '@/lib/config';
 import { dollarsToCents, LEAD_STATUSES, SOURCE_KEYS } from '@/lib/format';
-import { sendSms, sendEmail, sendBookingMessage } from '@/lib/messaging';
+import { sendSms, sendEmail, sendBookingMessage, sendTechnicianMessage } from '@/lib/messaging';
 import { markPaid } from '@/lib/payments';
+import { saveBooking, ClashError } from '@/lib/bookings';
+import { saveSettings, deleteSetting } from '@/lib/settings';
 
 const s = (fd, k) => String(fd.get(k) ?? '').trim();
 const n = (fd, k) => { const v = parseInt(fd.get(k), 10); return Number.isFinite(v) ? v : null; };
@@ -116,75 +118,128 @@ export async function messageCustomer(fd) {
 async function bookingFields(fd) {
   const service = n(fd, 'service_id') ? await one(`SELECT * FROM services WHERE id = $1`, [n(fd, 'service_id')]) : null;
   const priceRaw = s(fd, 'price');
+  // The time picker fills date + time; "type a time" fills starts_at directly.
+  const date = s(fd, 'date'), time = s(fd, 'time');
+  const starts = /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(time) ? `${date}T${time}` : s(fd, 'starts_at');
   return {
     service_id: service?.id || null,
-    staff_id: n(fd, 'staff_id'),
-    starts_local: s(fd, 'starts_at'),
-    duration: n(fd, 'duration_minutes') || service?.duration_minutes || 120,
+    technician_id: n(fd, 'technician_id'),
+    starts_local: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(starts) ? starts : '',
+    duration: Math.max(15, n(fd, 'duration_minutes') || service?.duration_minutes || 120),
     price: priceRaw ? dollarsToCents(priceRaw) : service?.price_cents || 0,
     address: s(fd, 'address') || null,
     notes: s(fd, 'notes') || null,
   };
 }
 
+// Keeps what was typed in the form when we have to send the person back with an error.
+function keep(fd, extra = {}) {
+  const p = new URLSearchParams();
+  for (const k of ['customer_id', 'service_id', 'technician_id', 'date', 'time', 'duration_minutes', 'price', 'address']) {
+    const v = s(fd, k);
+    if (v) p.set(k === 'customer_id' ? 'customer' : k, v);
+  }
+  for (const [k, v] of Object.entries(extra)) if (v) p.set(k, v);
+  return p.toString();
+}
+
 export async function createBooking(fd) {
   const user = await requireUser();
+  const f = await bookingFields(fd);
   let customerId = n(fd, 'customer_id');
+  if (!f.starts_local) go(`/bookings/new?${keep(fd)}`, 'err', 'Pick a date and a time');
   if (!customerId) {
     const name = s(fd, 'new_name');
-    if (!name) go('/bookings/new', 'err', 'Choose a customer or enter a new customer name');
-    if (!SOURCE_KEYS.includes(s(fd, 'new_source'))) go('/bookings/new', 'err', 'Choose where the new customer found us');
-    const c = await one(
-      `INSERT INTO customers (name, phone, email, address, source, status, assigned_to) VALUES ($1,$2,$3,$4,$5,'booked',$6) RETURNING id`,
-      [name, s(fd, 'new_phone') || null, s(fd, 'new_email') || null, s(fd, 'address') || null, s(fd, 'new_source'), user.id]
-    );
-    customerId = c.id;
-  }
-  const f = await bookingFields(fd);
-  if (!f.starts_local) go(`/bookings/new?customer=${customerId}`, 'err', 'Pick a date and time');
-  if (!f.address) {
-    const c = await one(`SELECT address FROM customers WHERE id = $1`, [customerId]);
-    f.address = c?.address || null;
+    if (!name) go(`/bookings/new?${keep(fd)}`, 'err', 'Choose a customer or enter a new customer name');
+    if (!SOURCE_KEYS.includes(s(fd, 'new_source'))) go(`/bookings/new?${keep(fd)}`, 'err', 'Choose where the new customer found us');
+  } else if (!f.address) {
+    f.address = (await one(`SELECT address FROM customers WHERE id = $1`, [customerId]))?.address || null;
   }
 
-  const b = await one(
-    `INSERT INTO bookings (customer_id, service_id, staff_id, starts_at, duration_minutes, address, price_cents, notes, pay_token, created_by)
-     VALUES ($1,$2,$3, ($4::timestamp AT TIME ZONE $5), $6,$7,$8,$9,$10,$11) RETURNING id`,
-    [customerId, f.service_id, f.staff_id, f.starts_local, config.timezone, f.duration, f.address, f.price, f.notes,
-     crypto.randomBytes(18).toString('base64url'), user.id]
-  );
+  // Check for a clash before creating a new customer, so a failed booking leaves nothing behind.
+  let b;
+  try {
+    if (!customerId) {
+      const c = await one(
+        `INSERT INTO customers (name, phone, email, address, source, status, assigned_to) VALUES ($1,$2,$3,$4,$5,'booked',$6) RETURNING id`,
+        [s(fd, 'new_name'), s(fd, 'new_phone') || null, s(fd, 'new_email') || null, f.address, s(fd, 'new_source'), user.id]
+      );
+      customerId = c.id;
+      try {
+        b = await saveBooking({ ...f, customer_id: customerId, created_by: user.id });
+      } catch (e) {
+        await q(`DELETE FROM customers WHERE id = $1`, [customerId]);
+        customerId = null;
+        throw e;
+      }
+    } else {
+      b = await saveBooking({ ...f, customer_id: customerId, created_by: user.id });
+    }
+  } catch (e) {
+    if (e instanceof ClashError) go(`/bookings/new?${keep(fd, { customer: customerId })}`, 'err', e.message);
+    throw e;
+  }
+
   await q(`UPDATE customers SET status = CASE WHEN status IN ('completed') THEN status ELSE 'booked' END,
            address = coalesce(address, $2), updated_at = now() WHERE id = $1`, [customerId, f.address]);
 
+  const notes = ['Booking created'];
+  let type = 'ok';
   const channels = ['sms', 'email'].filter((c) => fd.get(`confirm_${c}`));
-  let note = 'Booking created';
   if (channels.length) {
     const r = summarise(await sendBookingMessage(b.id, 'confirmation', channels, user.id), 'confirmation');
-    note += `. ${r.msg}`;
-    revalidatePath('/bookings');
-    go(`/bookings/${b.id}`, r.type, note);
+    notes.push(r.msg);
+    if (r.type === 'err') type = 'err';
+  }
+  if (fd.get('notify_technician') && f.technician_id) {
+    const r = await notifyTechnician(b.id, user.id);
+    notes.push(r.msg);
+    if (!r.ok) type = 'err';
   }
   revalidatePath('/bookings');
-  go(`/bookings/${b.id}`, 'ok', note);
+  go(`/bookings/${b.id}`, type, notes.join('. '));
 }
 
 export async function updateBooking(fd) {
-  await requireUser();
+  const user = await requireUser();
   const id = n(fd, 'id');
   const f = await bookingFields(fd);
-  const before = await one(`SELECT starts_at FROM bookings WHERE id = $1`, [id]);
-  const row = await one(
-    `UPDATE bookings SET service_id=$2, staff_id=$3, starts_at=($4::timestamp AT TIME ZONE $5), duration_minutes=$6,
-            address=$7, price_cents=$8, notes=$9
-      WHERE id=$1 RETURNING starts_at`,
-    [id, f.service_id, f.staff_id, f.starts_local, config.timezone, f.duration, f.address, f.price, f.notes]
-  );
-  // Moved to a new time → reminders should go out again.
-  if (before && row && new Date(before.starts_at).getTime() !== new Date(row.starts_at).getTime()) {
-    await q(`UPDATE bookings SET reminder_24h_sent_at = NULL, reminder_2h_sent_at = NULL WHERE id = $1`, [id]);
+  if (!f.starts_local) go(`/bookings/${id}`, 'err', 'Pick a date and a time');
+  const before = await one(`SELECT technician_id, starts_at FROM bookings WHERE id = $1`, [id]);
+  try {
+    await saveBooking({ ...f, id });
+  } catch (e) {
+    if (e instanceof ClashError) go(`/bookings/${id}`, 'err', e.message);
+    throw e;
+  }
+  const notes = ['Booking updated'];
+  let type = 'ok';
+  const after = await one(`SELECT technician_id, starts_at FROM bookings WHERE id = $1`, [id]);
+  const changed = before && (before.technician_id !== after.technician_id ||
+    new Date(before.starts_at).getTime() !== new Date(after.starts_at).getTime());
+  if (fd.get('notify_technician') && after.technician_id && changed) {
+    const r = await notifyTechnician(id, user.id);
+    notes.push(r.msg);
+    if (!r.ok) type = 'err';
   }
   revalidatePath('/bookings');
-  go(`/bookings/${id}`, 'ok', 'Booking updated');
+  go(`/bookings/${id}`, type, notes.join('. '));
+}
+
+// Texts the job details to the booking's technician.
+async function notifyTechnician(bookingId, userId) {
+  const t = await one(
+    `SELECT t.name, t.phone FROM bookings b JOIN technicians t ON t.id = b.technician_id WHERE b.id = $1`, [bookingId]);
+  if (!t?.phone) return { ok: false, msg: `${t?.name || 'Technician'} has no mobile number saved, so they weren't texted` };
+  const r = await sendTechnicianMessage(bookingId, userId);
+  return r.ok ? { ok: true, msg: `Job texted to ${t.name}` } : { ok: false, msg: `Couldn't text ${t.name}: ${r.error}` };
+}
+
+export async function notifyTechnicianAction(fd) {
+  const user = await requireUser();
+  const id = n(fd, 'id');
+  const r = await notifyTechnician(id, user.id);
+  go(`/bookings/${id}`, r.ok ? 'ok' : 'err', r.msg);
 }
 
 export async function setBookingStatus(fd) {
@@ -301,4 +356,77 @@ export async function sendTest(fd) {
     ? await sendEmail({ to, subject: 'Test email', body: `Test email from ${config.business.name}. Email is working.`, kind: 'test', userId: user.id })
     : await sendSms({ to, body: `Test SMS from ${config.business.name}. SMS is working.`, kind: 'test', userId: user.id });
   r.ok ? go('/settings', 'ok', 'Test sent') : go('/settings', 'err', r.error);
+}
+
+/* ---------- Technicians ---------- */
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export async function saveTechnician(fd) {
+  await requireAdmin();
+  const id = n(fd, 'id');
+  const name = s(fd, 'name');
+  if (!name) go('/settings?tab=technicians', 'err', 'Technician name is required');
+  const start = s(fd, 'work_start') || '08:00', end = s(fd, 'work_end') || '17:00';
+  if (!HHMM.test(start) || !HHMM.test(end) || start >= end) go('/settings?tab=technicians', 'err', 'Check the working hours (start must be before finish)');
+  const days = fd.getAll('work_days').map(String).filter((d) => /^[1-7]$/.test(d)).sort().join(',');
+  const color = /^#[0-9a-f]{6}$/i.test(s(fd, 'color')) ? s(fd, 'color') : '#1f6feb';
+  const vals = [name, s(fd, 'phone') || null, s(fd, 'email') || null, color, start, end, days || '1,2,3,4,5', s(fd, 'is_active') !== 'false'];
+  if (id) {
+    await q(`UPDATE technicians SET name=$2, phone=$3, email=$4, color=$5, work_start=$6, work_end=$7, work_days=$8, is_active=$9 WHERE id=$1`, [id, ...vals]);
+  } else {
+    await q(`INSERT INTO technicians (name, phone, email, color, work_start, work_end, work_days, is_active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, vals);
+  }
+  revalidatePath('/calendar');
+  go('/settings?tab=technicians', 'ok', `${name} saved`);
+}
+
+/* ---------- Booking times ---------- */
+
+export async function saveBookingTimes(fd) {
+  await requireAdmin();
+  const slot = n(fd, 'slot_minutes'), buffer = n(fd, 'buffer_minutes');
+  if (![15, 20, 30, 45, 60].includes(slot)) go('/settings?tab=times', 'err', 'Pick a start-time gap');
+  if (buffer === null || buffer < 0 || buffer > 240) go('/settings?tab=times', 'err', 'Travel time must be 0–240 minutes');
+  await saveSettings({ slot_minutes: slot, buffer_minutes: buffer, notify_technician: fd.get('notify_technician') ? 'true' : 'false' });
+  go('/settings?tab=times', 'ok', 'Booking times saved');
+}
+
+/* ---------- Message templates ---------- */
+
+const TEMPLATE_KEYS = ['confirmation', 'reminder_24h', 'reminder_2h', 'payment_request', 'payment_received', 'technician_job'];
+
+export async function saveTemplate(fd) {
+  await requireAdmin();
+  const kind = s(fd, 'kind');
+  if (!TEMPLATE_KEYS.includes(kind)) go('/settings?tab=templates', 'err', 'Unknown template');
+  const sms = String(fd.get('sms') || '').trim();
+  if (!sms) go(`/settings?tab=templates&t=${kind}`, 'err', 'The SMS text can’t be empty');
+  const vals = { [`tpl.${kind}.sms`]: sms.slice(0, 1600) };
+  if (fd.has('subject')) vals[`tpl.${kind}.subject`] = String(fd.get('subject') || '').trim().slice(0, 200);
+  if (fd.has('email')) vals[`tpl.${kind}.email`] = String(fd.get('email') || '').trim().slice(0, 10000);
+  await saveSettings(vals);
+  go(`/settings?tab=templates&t=${kind}`, 'ok', 'Template saved. It’s used from the next message on.');
+}
+
+export async function resetTemplate(fd) {
+  await requireAdmin();
+  const kind = s(fd, 'kind');
+  if (!TEMPLATE_KEYS.includes(kind)) go('/settings?tab=templates', 'err', 'Unknown template');
+  for (const part of ['sms', 'subject', 'email']) await deleteSetting(`tpl.${kind}.${part}`);
+  go(`/settings?tab=templates&t=${kind}`, 'ok', 'Back to the original wording');
+}
+
+/* ---------- SMS number ---------- */
+
+export async function saveSmsFrom(fd) {
+  await requireAdmin();
+  let from = s(fd, 'sms_from') === '__custom' ? s(fd, 'sms_custom') : s(fd, 'sms_from');
+  from = from.replace(/\s+/g, ' ').trim();
+  // A phone number, or an alphanumeric sender ID (letters/numbers, max 11 characters).
+  if (from && !/^\+?[\d ()-]{8,20}$/.test(from) && !/^[A-Za-z0-9 ]{1,11}$/.test(from)) {
+    go('/settings?tab=sms', 'err', 'Enter a phone number, or a sender name of up to 11 letters/numbers');
+  }
+  await saveSettings({ sms_from: from });
+  go('/settings?tab=sms', 'ok', from ? `Texts will be sent from ${from}` : 'Texts will use your TextMagic default number');
 }

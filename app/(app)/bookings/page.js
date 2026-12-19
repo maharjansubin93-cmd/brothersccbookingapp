@@ -16,17 +16,18 @@ export default async function Bookings({ searchParams }) {
   await requireUser(); // every page checks the sign-in itself
   const sp = await searchParams;
   const view = VIEWS[sp.view] ? sp.view : 'upcoming';
-  const staffFilter = parseInt(sp.staff, 10) || null;
-  const [rows, staff] = await Promise.all([
+  const techFilter = sp.tech === 'none' ? 'none' : parseInt(sp.tech, 10) || null;
+  const [rows, techs] = await Promise.all([
     q(
-      `SELECT b.*, c.name AS customer_name, s.name AS service_name, u.name AS staff_name
+      `SELECT b.*, c.name AS customer_name, s.name AS service_name, t.name AS technician_name, t.color AS technician_color
          FROM bookings b JOIN customers c ON c.id = b.customer_id
-         LEFT JOIN services s ON s.id = b.service_id LEFT JOIN users u ON u.id = b.staff_id
-        WHERE ${VIEWS[view].where} ${staffFilter ? 'AND b.staff_id = $1' : ''}
+         LEFT JOIN services s ON s.id = b.service_id LEFT JOIN technicians t ON t.id = b.technician_id
+        WHERE ${VIEWS[view].where}
+          ${techFilter === 'none' ? 'AND b.technician_id IS NULL' : techFilter ? 'AND b.technician_id = $1' : ''}
         ORDER BY b.starts_at ${VIEWS[view].order} LIMIT 300`,
-      staffFilter ? [staffFilter] : []
+      techFilter && techFilter !== 'none' ? [techFilter] : []
     ),
-    q(`SELECT id, name FROM users WHERE is_active ORDER BY name`),
+    q(`SELECT id, name, color FROM technicians WHERE is_active ORDER BY name`),
   ]);
 
   const groups = [];
@@ -41,18 +42,19 @@ export default async function Bookings({ searchParams }) {
     <>
       <div className="pagehead">
         <div><h1>Bookings</h1><div className="sub">{rows.length} bookings · {money(total)}</div></div>
-        <Link className="btn" href="/bookings/new">+ New booking</Link>
+        <div className="row"><Link className="btn ghost" href="/calendar">Calendar view</Link><Link className="btn" href="/bookings/new">+ New booking</Link></div>
       </div>
       <Flash sp={sp} />
       <div className="row between">
         <div className="tabs">
           {Object.entries(VIEWS).map(([k, v]) => (
-            <Link key={k} href={`/bookings?view=${k}${staffFilter ? `&staff=${staffFilter}` : ''}`} className={k === view ? 'on' : ''}>{v.label}</Link>
+            <Link key={k} href={`/bookings?view=${k}${techFilter ? `&tech=${techFilter}` : ''}`} className={k === view ? 'on' : ''}>{v.label}</Link>
           ))}
         </div>
         <div className="tabs">
-          <Link href={`/bookings?view=${view}`} className={!staffFilter ? 'on' : ''}>Everyone</Link>
-          {staff.map((u) => <Link key={u.id} href={`/bookings?view=${view}&staff=${u.id}`} className={staffFilter === u.id ? 'on' : ''}>{u.name}</Link>)}
+          <Link href={`/bookings?view=${view}`} className={!techFilter ? 'on' : ''}>All technicians</Link>
+          {techs.map((t) => <Link key={t.id} href={`/bookings?view=${view}&tech=${t.id}`} className={techFilter === t.id ? 'on' : ''}><span className="tdot" style={{ background: t.color }} />{t.name}</Link>)}
+          <Link href={`/bookings?view=${view}&tech=none`} className={techFilter === 'none' ? 'on' : ''}>Not assigned</Link>
         </div>
       </div>
 
@@ -66,7 +68,7 @@ export default async function Bookings({ searchParams }) {
                   <tr key={b.id}>
                     <td style={{ width: 90 }}><strong>{fmtTime(b.starts_at)}</strong><div className="sub">{b.duration_minutes} min</div></td>
                     <td><Link href={`/bookings/${b.id}`}><strong>{b.customer_name}</strong></Link><div className="sub">{b.address || 'no address'}</div></td>
-                    <td>{b.service_name || 'Booking'}<div className="sub">{b.staff_name || 'unassigned'}</div></td>
+                    <td>{b.service_name || 'Booking'}<div className="sub row" style={{ gap: 5 }}>{b.technician_name ? <><span className="tdot" style={{ background: b.technician_color }} />{b.technician_name}</> : <span className="badge amber">No technician</span>}</div></td>
                     <td style={{ textAlign: 'right' }}>{money(b.price_cents)}</td>
                     <td style={{ textAlign: 'right', width: 220 }}><div className="row" style={{ justifyContent: 'flex-end' }}><BookingStatus s={b.status} /><PayBadge b={b} /></div></td>
                   </tr>
