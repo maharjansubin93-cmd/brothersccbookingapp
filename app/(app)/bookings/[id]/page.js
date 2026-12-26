@@ -1,10 +1,12 @@
+import { getBusiness } from '@/lib/business';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { q } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { isOwner } from '@/lib/roles';
 import { config, integrations } from '@/lib/config';
-import { money, fmtDateTime, toLocalInput, displayPhone, bookingRef, dayKey } from '@/lib/format';
+import { exInput } from '@/lib/gst';
+import { money, priceEx, fmtDateTime, toLocalInput, displayPhone, bookingRef, dayKey } from '@/lib/format';
 import { technicianOptions } from '@/lib/availability';
 import { getSettings } from '@/lib/settings';
 import { gcalState } from '@/lib/gcal';
@@ -36,7 +38,7 @@ export default async function BookingPage({ params, searchParams }) {
   const user = await requireUser();
   const b = await loadBooking(parseInt(id, 10) || 0);
   if (!b) notFound();
-  const [services, technicians, messages, reminders, invoices, st, cal] = await Promise.all([
+  const [services, technicians, messages, reminders, invoices, st, cal, { gst }] = await Promise.all([
     q(`SELECT * FROM services WHERE is_active OR id = $1 ORDER BY name`, [b.service_id || 0]),
     technicianOptions().then((t) => t.filter((x) => x.is_active || x.id === b.technician_id)),
     q(`SELECT * FROM messages WHERE booking_id = $1 ORDER BY created_at DESC`, [b.id]),
@@ -44,6 +46,7 @@ export default async function BookingPage({ params, searchParams }) {
     q(`SELECT id, number, status, total_cents, due_date FROM invoices WHERE booking_id = $1 ORDER BY id DESC`, [b.id]),
     getSettings(),
     gcalState(),
+    getBusiness(),
   ]);
   const enabledReminders = String(st.reminder_hours || '').split(',').map(Number).filter(Boolean);
 
@@ -60,7 +63,7 @@ export default async function BookingPage({ params, searchParams }) {
         <div>
           <div className="sub"><Link href="/bookings">← Bookings</Link> · {bookingRef(b.id)}</div>
           <h1>{b.service_name || 'Booking'} · {fmtDateTime(b.starts_at)}</h1>
-          <div className="row"><BookingStatus s={b.status} /><PayBadge b={b} /><strong>{money(b.price_cents)}</strong></div>
+          <div className="row"><BookingStatus s={b.status} /><PayBadge b={b} /><strong>{priceEx(b.price_cents, gst)}</strong>{gst && <span className="sub">{money(b.price_cents)} total</span>}</div>
         </div>
         <div className="row">
           {b.status !== 'completed' && (
@@ -204,10 +207,10 @@ export default async function BookingPage({ params, searchParams }) {
           <form action={updateBooking} className="card">
             <h2>Edit booking</h2>
             <input type="hidden" name="id" value={b.id} />
-            <BookingFields services={services} technicians={technicians} bookingId={b.id} today={dayKey(new Date())} d={{
+            <BookingFields gst={gst} services={services} technicians={technicians} bookingId={b.id} today={dayKey(new Date())} d={{
               service_id: b.service_id, technician_id: b.technician_id,
               date: toLocalInput(b.starts_at).slice(0, 10), time: toLocalInput(b.starts_at).slice(11, 16),
-              duration: b.duration_minutes, price: (b.price_cents / 100).toFixed(2), address: b.address, notes: b.notes,
+              duration: b.duration_minutes, price: exInput(b.price_cents, gst), address: b.address, notes: b.notes,
             }} />
             <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" name="notify_technician" defaultChecked /> If the technician or time changes, text the job to the technician</label>
             <button className="btn">Save changes</button>

@@ -3,6 +3,7 @@ import { q } from '@/lib/db';
 import { requireOwner } from '@/lib/auth';
 import { config, integrations } from '@/lib/config';
 import { money, displayPhone } from '@/lib/format';
+import { addGst } from '@/lib/gst';
 import { getSettings } from '@/lib/settings';
 import { getTemplates, DEFAULT_TEMPLATES, TEMPLATE_KINDS, PLACEHOLDERS } from '@/lib/templates';
 import { WEEKDAYS } from '@/lib/availability';
@@ -211,20 +212,22 @@ async function Times() {
 }
 
 async function Services() {
+  const { gst } = await getBusiness();
   const services = await q(`SELECT * FROM services ORDER BY is_active DESC, name`);
   return (
     <div className="card" style={{ maxWidth: 820 }}>
       <h2>Services &amp; prices</h2>
+      {gst && <p className="sub">Enter prices before GST. 10% GST is added to what the customer pays.</p>}
       <div className="list">
         {services.map((s) => (
           <form key={s.id} action={saveService}>
             <input type="hidden" name="id" value={s.id} />
             <div className="field"><input name="name" defaultValue={s.name} required /></div>
             <div className="row">
-              <input name="price" defaultValue={(s.price_cents / 100).toFixed(2)} style={{ width: 100 }} title="Price $" />
+              <input name="price" defaultValue={(s.price_cents / 100).toFixed(2)} style={{ width: 100 }} title="Price before GST" />
               <input name="duration_minutes" type="number" defaultValue={s.duration_minutes} style={{ width: 90 }} title="Minutes" />
               <select name="is_active" defaultValue={String(s.is_active)} style={{ width: 110 }}><option value="true">Active</option><option value="false">Hidden</option></select>
-              <span className="sub">{money(s.price_cents)} · {s.duration_minutes} min</span>
+              <span className="sub">{gst ? `+ GST = ${money(addGst(s.price_cents))}` : money(s.price_cents)} · {s.duration_minutes} min</span>
             </div>
             <div className="field" style={{ marginTop: 8 }}><label>How the customer should get ready (used in reminders as {'{prep_instructions}'})</label>
               <textarea name="prep_instructions" defaultValue={s.prep_instructions || ''} style={{ minHeight: 60 }}
@@ -236,7 +239,7 @@ async function Services() {
           <h3 style={{ marginTop: 6 }}>Add a service</h3>
           <div className="field"><input name="name" placeholder="e.g. Mattress steam clean" required /></div>
           <div className="row">
-            <input name="price" placeholder="Price $" style={{ width: 100 }} />
+            <input name="price" placeholder={gst ? '$ + GST' : 'Price $'} style={{ width: 100 }} />
             <input name="duration_minutes" type="number" placeholder="Minutes" defaultValue={120} style={{ width: 90 }} />
             <button className="btn sm">Add</button>
           </div>
@@ -322,7 +325,7 @@ async function Business() {
           ))}
         </div>
         <div className="field"><label>{field('address')}</label><textarea name="address" defaultValue={b.address || ''} style={{ minHeight: 60 }} /></div>
-        <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" name="gst_registered" defaultChecked={b.gst} /> Registered for GST (invoices say &quot;Tax invoice&quot; and show the GST included)</label>
+        <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" name="gst_registered" defaultChecked={b.gst} /> Registered for GST (10% GST is added to every price, and invoices say &quot;Tax invoice&quot;)</label>
       </div>
       <div className="stack">
         <div className="card">

@@ -1,7 +1,9 @@
+import { getBusiness } from '@/lib/business';
 import Link from 'next/link';
 import { q, one } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
-import { displayPhone, dayKey, money, durationLabel } from '@/lib/format';
+import { exInput } from '@/lib/gst';
+import { displayPhone, dayKey, priceEx, durationLabel } from '@/lib/format';
 import { technicianOptions } from '@/lib/availability';
 import { getSetting } from '@/lib/settings';
 import { Flash, SourceSelect } from '@/components/ui';
@@ -17,11 +19,12 @@ export default async function NewBooking({ searchParams }) {
   // Pre-fill the job from the lead's quote, so only date, time and technician are left to pick.
   const fromQuote = customer && (customer.service_id || customer.quote_cents || customer.job_details);
   const quoteNotes = customer ? [customer.job_details, customer.access_notes && `Access: ${customer.access_notes}`].filter(Boolean).join('\n') : '';
-  const [services, technicians, notifyDefault, recent] = await Promise.all([
+  const [services, technicians, notifyDefault, recent, { gst }] = await Promise.all([
     q(`SELECT * FROM services WHERE is_active ORDER BY name`),
     technicianOptions().then((t) => t.filter((x) => x.is_active)),
     getSetting('notify_technician'),
     customer ? [] : q(`SELECT id, name, phone FROM customers WHERE status <> 'lost' ORDER BY updated_at DESC LIMIT 300`),
+    getBusiness(),
   ]);
 
   return (
@@ -40,7 +43,7 @@ export default async function NewBooking({ searchParams }) {
             {fromQuote && (
               <div className="flash" style={{ background: 'var(--brand-soft)', borderColor: '#cfe0ff', color: 'var(--navy)' }}>
                 <strong>From the quote:</strong> {customer.service_name || 'Service not set'}
-                {customer.quote_cents ? ` · ${money(customer.quote_cents)}` : ''}
+                {customer.quote_cents ? ` · ${priceEx(customer.quote_cents, gst)}` : ''}
                 {customer.quote_minutes ? ` · ${durationLabel(customer.quote_minutes)}` : ''}
                 {customer.preferred_time ? ` · prefers ${customer.preferred_time}` : ''}
                 <div className="sub" style={{ color: 'inherit' }}>Just pick the date, time and technician below.</div>
@@ -67,10 +70,10 @@ export default async function NewBooking({ searchParams }) {
         )}
 
         <h2 style={{ marginTop: 10 }}>Job</h2>
-        <BookingFields services={services} technicians={technicians} today={dayKey(new Date())} d={{
+        <BookingFields gst={gst} services={services} technicians={technicians} today={dayKey(new Date())} d={{
           service_id: sp.service_id || customer?.service_id, technician_id: sp.technician_id, date: sp.date, time: sp.time,
           duration: sp.duration_minutes || customer?.quote_minutes,
-          price: sp.price || (customer?.quote_cents != null ? (customer.quote_cents / 100).toFixed(2) : undefined),
+          price: sp.price || (customer?.quote_cents != null ? exInput(customer.quote_cents, gst) : undefined),
           address: sp.address || customer?.address, notes: quoteNotes,
         }} />
 

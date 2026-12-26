@@ -1,19 +1,21 @@
+import { getBusiness } from '@/lib/business';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { requireOwner } from '@/lib/auth';
-import { displayPhone, fmtDateTime, money } from '@/lib/format';
+import { displayPhone, fmtDateTime, priceEx } from '@/lib/format';
 import { Flash } from '@/components/ui';
 import { createInvoiceAction } from '../../actions';
 
 export default async function NewInvoice({ searchParams }) {
   const sp = await searchParams;
   await requireOwner();
-  const [customers, bookings] = await Promise.all([
+  const [customers, bookings, { gst }] = await Promise.all([
     q(`SELECT id, name, phone FROM customers ORDER BY updated_at DESC LIMIT 400`),
     q(`SELECT b.id, b.starts_at, b.price_cents, c.name AS customer_name, b.customer_id, s.name AS service_name
          FROM bookings b JOIN customers c ON c.id = b.customer_id LEFT JOIN services s ON s.id = b.service_id
         WHERE b.status <> 'cancelled' AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.booking_id = b.id AND i.status <> 'void')
         ORDER BY b.starts_at DESC LIMIT 60`),
+    getBusiness(),
   ]);
   return (
     <>
@@ -27,7 +29,7 @@ export default async function NewInvoice({ searchParams }) {
             {bookings.map((b) => (
               <form key={b.id} action={createInvoiceAction} className="row between">
                 <input type="hidden" name="customer_id" value={b.customer_id} /><input type="hidden" name="booking_id" value={b.id} />
-                <div><strong>{b.customer_name}</strong><div className="sub">{b.service_name || 'Booking'} · {fmtDateTime(b.starts_at)} · {money(b.price_cents)}</div></div>
+                <div><strong>{b.customer_name}</strong><div className="sub">{b.service_name || 'Booking'} · {fmtDateTime(b.starts_at)} · {priceEx(b.price_cents, gst)}</div></div>
                 <button className="btn sm">Create invoice</button>
               </form>
             ))}

@@ -1,9 +1,10 @@
+import { getBusiness } from '@/lib/business';
 import { requireOwner } from '@/lib/auth';
 import Link from 'next/link';
 import { q, one } from '@/lib/db';
 import { ONLINE_SQL } from '@/lib/auth';
 import { config } from '@/lib/config';
-import { money, fmtTime, fmtDate, dayKey, displayPhone, timeAgo } from '@/lib/format';
+import { money, priceEx, fmtTime, fmtDate, dayKey, displayPhone, timeAgo } from '@/lib/format';
 import Steam from '@/components/Steam';
 import StatIcon from '@/components/StatIcon';
 import Presence from '@/components/Presence';
@@ -23,7 +24,7 @@ export default async function Dashboard({ searchParams }) {
   const auth = requireOwner();
   auth.catch(() => {});
   const tz = config.timezone;
-  const [stats, upcoming, leads, staff, pipeline] = await Promise.all([
+  const [stats, upcoming, leads, staff, pipeline, { gst }] = await Promise.all([
     one(
       `SELECT
          (SELECT count(*)::int FROM bookings WHERE status <> 'cancelled'
@@ -46,6 +47,7 @@ export default async function Dashboard({ searchParams }) {
     q(`SELECT * FROM customers WHERE status IN ('new','contacted','quoted') ORDER BY created_at DESC LIMIT 8`),
     q(`SELECT u.id, u.name, u.role, u.is_active, u.last_seen_at, ${ONLINE_SQL} AS online FROM users u ORDER BY online DESC, u.name`),
     q(`SELECT status, count(*)::int AS leads, coalesce(sum(quote_cents),0)::int AS value FROM customers GROUP BY status`),
+    getBusiness(),
   ]);
 
   const todayKey = dayKey(new Date());
@@ -64,8 +66,8 @@ export default async function Dashboard({ searchParams }) {
       <div className="grid g4 herostats">
         <div className="card stat blue"><StatIcon name="jobs" /><div className="n">{stats.today}</div><div className="l">Jobs today</div></div>
         <div className="card stat aqua"><StatIcon name="leads" /><div className="n">{stats.new_leads}</div><div className="l">New leads to contact</div></div>
-        <div className="card stat amber"><StatIcon name="owed" /><div className="n">{money(stats.owed)}</div><div className="l">Owed on completed jobs</div></div>
-        <div className="card stat green"><StatIcon name="paid" /><div className="n">{money(stats.paid_month)}</div><div className="l">Paid this month</div></div>
+        <div className="card stat amber"><StatIcon name="owed" /><div className="n">{money(stats.owed)}</div><div className="l">Owed on completed jobs{gst && ' (inc GST)'}</div></div>
+        <div className="card stat green"><StatIcon name="paid" /><div className="n">{money(stats.paid_month)}</div><div className="l">Paid this month{gst && ' (inc GST)'}</div></div>
       </div>
 
       <div className="split" style={{ marginBottom: 16 }}>
@@ -90,7 +92,7 @@ export default async function Dashboard({ searchParams }) {
                   <strong>{dayKey(b.starts_at) === todayKey ? 'Today' : 'Tomorrow'} {fmtTime(b.starts_at)}</strong> · {b.customer_name}
                   <div className="sub">{b.service_name || 'Booking'} · {b.address || 'no address'} · {b.technician_name || 'no technician yet'}</div>
                 </div>
-                <div className="row"><span>{money(b.price_cents)}</span><PayBadge b={b} /></div>
+                <div className="row"><span>{priceEx(b.price_cents, gst)}</span><PayBadge b={b} /></div>
               </Link>
             ))}
             {!upcoming.length && <div className="empty">Nothing booked for today or tomorrow.</div>}

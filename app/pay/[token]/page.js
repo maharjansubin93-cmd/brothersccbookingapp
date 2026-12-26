@@ -1,3 +1,4 @@
+import { removeGst } from '@/lib/gst';
 import { notFound, redirect } from 'next/navigation';
 import { one } from '@/lib/db';
 import { config, integrations } from '@/lib/config';
@@ -28,6 +29,7 @@ export default async function PayPage({ params, searchParams }) {
   const b = await findBooking(token);
   if (!b) notFound();
   const biz = await getBusiness();
+  const ex = removeGst(b.price_cents, biz.gst);
 
   return (
     <div className="center">
@@ -35,9 +37,10 @@ export default async function PayPage({ params, searchParams }) {
         <h1>{biz.name}</h1>
         <p className="sub" style={{ marginBottom: 16 }}>Invoice {bookingRef(b.id)}</p>
         <div className="list" style={{ marginBottom: 16 }}>
-          <div className="row between"><span>{b.service_name || 'Service'}</span><span>{money(b.price_cents)}</span></div>
+          <div className="row between"><span>{b.service_name || 'Service'}</span><span>{money(ex)}</span></div>
+          {biz.gst && <div className="row between"><span className="sub">GST (10%)</span><span className="sub">{money(b.price_cents - ex)}</span></div>}
           <div className="row between"><span className="sub">Date</span><span className="sub">{fmtDate(b.starts_at)}</span></div>
-          <div className="row between"><strong>Amount due</strong><strong>{b.payment_status === 'paid' ? money(0) : money(b.price_cents)}</strong></div>
+          <div className="row between"><strong>Amount due{biz.gst ? ' (inc GST)' : ''}</strong><strong>{b.payment_status === 'paid' ? money(0) : money(b.price_cents)}</strong></div>
         </div>
 
         {b.payment_status === 'paid' ? (

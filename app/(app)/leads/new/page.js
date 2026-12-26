@@ -1,3 +1,4 @@
+import { getBusiness } from '@/lib/business';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
@@ -10,9 +11,10 @@ import { createLead, createLeadAndQuote, createLeadAndBook } from '../../actions
 export default async function NewLead({ searchParams }) {
   const sp = await searchParams;
   const user = await requireUser();
-  const [services, staff] = await Promise.all([
+  const [services, staff, { gst }] = await Promise.all([
     q(`SELECT * FROM services WHERE is_active ORDER BY name`),
     q(`SELECT id, name FROM users WHERE is_active ORDER BY name`),
+    getBusiness(),
   ]);
   const canSend = integrations.sms() || integrations.email();
   return (
@@ -23,7 +25,7 @@ export default async function NewLead({ searchParams }) {
       </div>
       <Flash sp={sp} />
       <form action={createLead} className="card" style={{ maxWidth: 900 }}>
-        <LeadFields c={{ assigned_to: user.id }} services={services} staff={staff} sources={LEAD_SOURCES}
+        <LeadFields gst={gst} c={{ assigned_to: user.id }} services={services} staff={staff} sources={LEAD_SOURCES}
           propertyTypes={PROPERTY_TYPES} statuses={LEAD_STATUSES} />
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn">Save lead</button>

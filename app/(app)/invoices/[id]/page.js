@@ -59,7 +59,7 @@ export default async function InvoicePage({ params, searchParams }) {
             <div className="field"><label>Issue date</label><input name="issue_date" type="date" defaultValue={inv.issue_date} readOnly={!editable} /></div>
             <div className="field"><label>Due date</label><input name="due_date" type="date" defaultValue={inv.due_date || ''} readOnly={!editable} /></div>
           </div>
-          <InvoiceItems initial={inv.items} gst={biz.gst} readOnly={!editable} />
+          <InvoiceItems initial={inv.items} gst={biz.gst} exGst={inv.lines_ex_gst} saved={{ total: inv.total_cents, gst: inv.gst_cents }} readOnly={!editable} />
           <div className="field" style={{ marginTop: 12 }}><label>Note on this invoice (optional)</label>
             <textarea name="notes" defaultValue={inv.notes || ''} readOnly={!editable} style={{ minHeight: 60 }} /></div>
           {editable && (

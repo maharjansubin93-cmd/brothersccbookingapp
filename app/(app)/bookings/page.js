@@ -1,8 +1,9 @@
+import { getBusiness } from '@/lib/business';
 import { requireUser } from '@/lib/auth';
 import { isOwner } from '@/lib/roles';
 import Link from 'next/link';
 import { q } from '@/lib/db';
-import { money, fmtTime, fmtDate, dayKey } from '@/lib/format';
+import { money, priceEx, fmtTime, fmtDate, dayKey } from '@/lib/format';
 import { Flash, PayBadge, BookingStatus } from '@/components/ui';
 
 const VIEWS = {
@@ -20,7 +21,7 @@ export default async function Bookings({ searchParams }) {
   const sp = await searchParams;
   const view = VIEWS[sp.view] ? sp.view : 'upcoming';
   const techFilter = sp.tech === 'none' ? 'none' : parseInt(sp.tech, 10) || null;
-  const [rows, techs] = await Promise.all([
+  const [rows, techs, { gst }] = await Promise.all([
     q(
       `SELECT b.*, c.name AS customer_name, s.name AS service_name, t.name AS technician_name, t.color AS technician_color
          FROM bookings b JOIN customers c ON c.id = b.customer_id
@@ -31,6 +32,7 @@ export default async function Bookings({ searchParams }) {
       techFilter && techFilter !== 'none' ? [techFilter] : []
     ),
     q(`SELECT id, name, color FROM technicians WHERE is_active ORDER BY name`),
+    getBusiness(),
   ]);
 
   const groups = [];
@@ -45,7 +47,7 @@ export default async function Bookings({ searchParams }) {
   return (
     <>
       <div className="pagehead">
-        <div><h1>Bookings</h1><div className="sub">{rows.length} bookings{isOwner(user) ? ` · ${money(total)}` : ''}</div></div>
+        <div><h1>Bookings</h1><div className="sub">{rows.length} bookings{isOwner(user) ? ` · ${money(total)}${gst ? ' inc GST' : ''}` : ''}</div></div>
         <div className="row"><Link className="btn ghost" href="/calendar">Calendar view</Link><Link className="btn" href="/bookings/new">+ New booking</Link></div>
       </div>
       <Flash sp={sp} />
@@ -73,7 +75,7 @@ export default async function Bookings({ searchParams }) {
                     <td style={{ width: 90 }}><strong>{fmtTime(b.starts_at)}</strong><div className="sub">{b.duration_minutes} min</div></td>
                     <td><Link href={`/bookings/${b.id}`}><strong>{b.customer_name}</strong></Link><div className="sub">{b.address || 'no address'}</div></td>
                     <td>{b.service_name || 'Booking'}<div className="sub row" style={{ gap: 5 }}>{b.technician_name ? <><span className="tdot" style={{ background: b.technician_color }} />{b.technician_name}</> : <span className="badge amber">No technician</span>}</div></td>
-                    <td style={{ textAlign: 'right' }}>{money(b.price_cents)}</td>
+                    <td style={{ textAlign: 'right' }}>{priceEx(b.price_cents, gst)}</td>
                     <td style={{ textAlign: 'right', width: 220 }}><div className="row" style={{ justifyContent: 'flex-end' }}><BookingStatus s={b.status} /><PayBadge b={b} /></div></td>
                   </tr>
                 ))}

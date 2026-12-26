@@ -1,11 +1,13 @@
 'use client';
 import { useState } from 'react';
+import { exInput } from '@/lib/gst';
+import PriceField from './PriceField';
 
 // Everything about a lead and its quote, apart from the date, time and technician
 // (those are picked when the customer is ready to book).
-export default function LeadFields({ c = {}, services, staff, sources, propertyTypes, statuses, showStatus = false }) {
+export default function LeadFields({ c = {}, services, staff, sources, propertyTypes, statuses, showStatus = false, gst }) {
   const [serviceId, setServiceId] = useState(String(c.service_id || ''));
-  const [price, setPrice] = useState(c.quote_cents != null ? (c.quote_cents / 100).toFixed(2) : '');
+  const [price, setPrice] = useState(c.quote_cents != null ? exInput(c.quote_cents, gst) : '');
   const [minutes, setMinutes] = useState(c.quote_minutes ? String(c.quote_minutes) : '');
 
   const onService = (e) => {
@@ -41,9 +43,7 @@ export default function LeadFields({ c = {}, services, staff, sources, propertyT
             {propertyTypes.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
         </div>
-        <div className="field"><label>Quoted price ($, inc GST)</label>
-          <input name="quote_price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" />
-        </div>
+        <PriceField name="quote_price" label="Quoted price" value={price} onChange={setPrice} gst={gst} />
         <div className="field"><label>Estimated time (minutes)</label>
           <input name="quote_minutes" type="number" min="15" step="15" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="120" />
         </div>

@@ -4,6 +4,7 @@ import Logo from '@/components/Logo';
 // The invoice as the customer sees it (and as it prints / saves to PDF).
 export default function InvoiceDoc({ inv, biz, logo = '/api/logo' }) {
   const paid = inv.status === 'paid';
+  const added = inv.lines_ex_gst && inv.gst_cents > 0; // GST added under the lines, not inside them
   return (
     <article className="invdoc">
       <header className="invhead">
@@ -42,7 +43,7 @@ export default function InvoiceDoc({ inv, biz, logo = '/api/logo' }) {
       </section>
 
       <table className="invlines">
-        <thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead>
+        <thead><tr><th>Description</th><th>Qty</th><th>Unit price{added ? ' (ex GST)' : ''}</th><th>Amount{added ? ' (ex GST)' : ''}</th></tr></thead>
         <tbody>
           {inv.items.map((i) => (
             <tr key={i.id}>
@@ -56,7 +57,8 @@ export default function InvoiceDoc({ inv, biz, logo = '/api/logo' }) {
       </table>
 
       <div className="invsum">
-        {biz.gst && <div><span>GST included</span><span>{money(inv.gst_cents)}</span></div>}
+        {added && <div><span>Subtotal</span><span>{money(inv.total_cents - inv.gst_cents)}</span></div>}
+        {biz.gst && <div><span>{added ? 'GST (10%)' : 'GST included'}</span><span>{money(inv.gst_cents)}</span></div>}
         <div className="invtotal"><span>Total (AUD{biz.gst ? ', inc GST' : ''})</span><span>{money(inv.total_cents)}</span></div>
         <div className="invdue"><span>{paid ? 'Paid' : 'Amount due'}</span><span>{money(paid ? 0 : inv.total_cents)}</span></div>
       </div>

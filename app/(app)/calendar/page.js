@@ -1,9 +1,10 @@
+import { getBusiness } from '@/lib/business';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { isOwner } from '@/lib/roles';
 import { config } from '@/lib/config';
-import { dayKey, money } from '@/lib/format';
+import { dayKey, money, priceEx } from '@/lib/format';
 
 // Date helpers on plain YYYY-MM-DD strings (no timezone surprises).
 const parse = (d) => { const [y, m, day] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, day, 12)); };
@@ -34,7 +35,8 @@ export default async function CalendarPage({ searchParams }) {
   const days = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
 
-  const [techs, rows] = await Promise.all([
+  const [{ gst }, techs, rows] = await Promise.all([
+    getBusiness(),
     q(`SELECT id, name, color, work_start, work_end, work_days FROM technicians WHERE is_active ORDER BY name`),
     q(
       `SELECT b.id, b.duration_minutes, b.status, b.payment_status, b.price_cents, b.address, b.technician_id,
@@ -115,7 +117,7 @@ export default async function CalendarPage({ searchParams }) {
           })}
         </div>
       ) : (
-        <DayView date={date} rows={rows} techs={tech === 'none' ? [] : tech ? techs.filter((t) => t.id === tech) : techs}
+        <DayView gst={gst} date={date} rows={rows} techs={tech === 'none' ? [] : tech ? techs.filter((t) => t.id === tech) : techs}
                  showUnassigned={!tech || tech === 'none'} />
       )}
     </>
@@ -162,7 +164,7 @@ function JobCard({ b }) {
   );
 }
 
-function DayView({ date, rows, techs, showUnassigned }) {
+function DayView({ gst, date, rows, techs, showUnassigned }) {
   const weekday = parse(date).getUTCDay() || 7;
   const cols = techs.map((t) => ({ ...t, works: t.work_days.split(',').map(Number).includes(weekday) }));
   if (showUnassigned) cols.push({ id: null, name: 'Not assigned', color: '#9aa3b2', works: true, work_start: '00:00', work_end: '23:59' });
@@ -210,7 +212,7 @@ function DayView({ date, rows, techs, showUnassigned }) {
                   <strong>{fmt12(b.mins)} – {fmt12(b.mins + b.duration_minutes)}</strong>
                   <div>{b.customer_name}</div>
                   <div className="sub">{b.service_name || 'Booking'}{b.address ? ` · ${b.address}` : ''}</div>
-                  <div className="sub">{money(b.price_cents)}{b.payment_status === 'paid' ? ' · paid' : ''}</div>
+                  <div className="sub">{priceEx(b.price_cents, gst)}{b.payment_status === 'paid' ? ' · paid' : ''}</div>
                 </Link>
               ))}
             </div>

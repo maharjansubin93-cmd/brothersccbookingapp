@@ -1,3 +1,4 @@
+import { getBusiness } from '@/lib/business';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { q, one } from '@/lib/db';
@@ -5,7 +6,7 @@ import { requireUser } from '@/lib/auth';
 import { isOwner } from '@/lib/roles';
 import { integrations } from '@/lib/config';
 import {
-  LEAD_STATUSES, LEAD_SOURCES, PROPERTY_TYPES, money, fmtDateTime, displayPhone, durationLabel, timeAgo,
+  LEAD_STATUSES, LEAD_SOURCES, PROPERTY_TYPES, money, priceEx, fmtDateTime, displayPhone, durationLabel, timeAgo,
 } from '@/lib/format';
 import ConfirmButton from '@/components/ConfirmButton';
 import LeadFields from '@/components/LeadFields';
@@ -40,7 +41,7 @@ export default async function LeadPage({ params, searchParams }) {
   // Opening the lead counts as reading its texts.
   await q(`UPDATE messages SET is_read = true WHERE customer_id = $1 AND direction = 'in' AND NOT is_read`, [c.id]);
 
-  const [staff, services, bookings, notes, messages, activity, invoices] = await Promise.all([
+  const [staff, services, bookings, notes, messages, activity, invoices, { gst }] = await Promise.all([
     q(`SELECT id, name FROM users WHERE is_active ORDER BY name`),
     q(`SELECT * FROM services WHERE is_active OR id = $1 ORDER BY name`, [c.service_id || 0]),
     q(`SELECT b.*, s.name AS service_name, t.name AS technician_name, t.color AS technician_color
@@ -53,6 +54,7 @@ export default async function LeadPage({ params, searchParams }) {
     activityFor(c.id),
     q(`SELECT i.*, u.name AS created_by_name FROM invoices i LEFT JOIN users u ON u.id = i.created_by
         WHERE i.customer_id = $1 ORDER BY i.id DESC`, [c.id]),
+    getBusiness(),
   ]);
   const timeline = [
     ...notes.map((x) => ({ ...x, type: 'note' })),
@@ -95,7 +97,7 @@ export default async function LeadPage({ params, searchParams }) {
           <div className="stepbody">
             <h3>Quote</h3>
             <p className="sub">
-              {c.service_name || 'No service yet'}{c.quote_cents != null ? ` · ${money(c.quote_cents)}` : ' · no price yet'}
+              {c.service_name || 'No service yet'}{c.quote_cents != null ? ` · ${priceEx(c.quote_cents, gst)}` : ' · no price yet'}
               {c.quote_minutes ? ` · ${durationLabel(c.quote_minutes)}` : ''}
             </p>
             <p className="sub">{c.quote_sent_at ? `Sent ${timeAgo(c.quote_sent_at)} by ${String(c.quote_sent_via || '').replace('+', ' & ').toUpperCase()}` : 'Not sent yet'}</p>
@@ -120,7 +122,7 @@ export default async function LeadPage({ params, searchParams }) {
                 <p><strong>{fmtDateTime(next.starts_at)}</strong></p>
                 <p className="sub">
                   {next.technician_name ? <><span className="tdot" style={{ background: next.technician_color }} />{next.technician_name}</> : 'No technician yet'}
-                  {' · '}{next.service_name || 'Booking'} · {money(next.price_cents)}
+                  {' · '}{next.service_name || 'Booking'} · {priceEx(next.price_cents, gst)}
                 </p>
                 <div className="row">
                   <Link href={`/bookings/${next.id}`} className="btn ghost">Open booking</Link>
@@ -162,7 +164,7 @@ export default async function LeadPage({ params, searchParams }) {
         <form action={updateLead} className="card" id="details">
           <div className="row between"><h2>Lead details</h2><span className="sub">Everything except date, time &amp; technician</span></div>
           <input type="hidden" name="id" value={c.id} />
-          <LeadFields c={c} services={services} staff={staff} sources={LEAD_SOURCES} propertyTypes={PROPERTY_TYPES}
+          <LeadFields gst={gst} c={c} services={services} staff={staff} sources={LEAD_SOURCES} propertyTypes={PROPERTY_TYPES}
             statuses={LEAD_STATUSES} showStatus />
           <button className="btn">Save details</button>
         </form>
@@ -254,7 +256,7 @@ export default async function LeadPage({ params, searchParams }) {
               {bookings.map((b) => (
                 <Link key={b.id} href={`/bookings/${b.id}`} className="row between" style={{ color: 'inherit' }}>
                   <div><strong>{fmtDateTime(b.starts_at)}</strong>
-                    <div className="sub">{b.service_name || 'Booking'} · {b.technician_name || 'no technician'} · {money(b.price_cents)}</div></div>
+                    <div className="sub">{b.service_name || 'Booking'} · {b.technician_name || 'no technician'} · {priceEx(b.price_cents, gst)}</div></div>
                   <div className="row"><BookingStatus s={b.status} /><PayBadge b={b} /></div>
                 </Link>
               ))}

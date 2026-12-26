@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import PriceField from './PriceField';
 
 const fmtDay = (d) => {
   if (!d) return '';
@@ -18,7 +19,7 @@ const addDays = (d, n) => {
 
 // Booking form: service, then date → free times for each technician → click one to book it.
 // The server double-checks for clashes when saving, so two people can't grab the same slot.
-export default function BookingFields({ services, technicians, d = {}, bookingId = 0, today }) {
+export default function BookingFields({ services, technicians, d = {}, bookingId = 0, today, gst }) {
   const [serviceId, setServiceId] = useState(String(d.service_id || ''));
   const [price, setPrice] = useState(d.price ?? '');
   const [duration, setDuration] = useState(String(d.duration ?? ''));
@@ -124,7 +125,7 @@ export default function BookingFields({ services, technicians, d = {}, bookingId
       </div>
 
       <div className="fields" style={{ marginTop: 14 }}>
-        <div className="field"><label>Price ($, inc GST)</label><input name="price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" /></div>
+        <PriceField name="price" label="Price" value={price} onChange={setPrice} gst={gst} />
         <div className="field"><label>Address</label><input name="address" defaultValue={d.address || ''} /></div>
       </div>
       <div className="field"><label>Job notes (rooms, pests, stains, access, parking…)</label><textarea name="notes" defaultValue={d.notes || ''} /></div>

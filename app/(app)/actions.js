@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache';
 import { q, one } from '@/lib/db';
 import { requireUser, requireOwner } from '@/lib/auth';
 import { ROLES } from '@/lib/roles';
+import { totalFrom } from '@/lib/gst';
 import { SESSION_COOKIE } from '@/lib/session';
 import { config } from '@/lib/config';
 import { dollarsToCents, LEAD_STATUSES, SOURCE_KEYS } from '@/lib/format';
@@ -17,7 +18,7 @@ import { saveSettings, deleteSetting } from '@/lib/settings';
 import { logActivity, describeChanges } from '@/lib/activity';
 import { syncBooking, removeEvent, chooseCalendar, disconnect as disconnectCalendar, listCalendars } from '@/lib/gcal';
 import { createInvoice, saveInvoice, markInvoicePaid } from '@/lib/invoices';
-import { BUSINESS_FIELDS, clearBusinessCache } from '@/lib/business';
+import { BUSINESS_FIELDS, clearBusinessCache, getBusiness } from '@/lib/business';
 import { REMINDER_HOURS } from '@/lib/templates';
 import { addDemoData, removeDemoData } from '@/lib/demo';
 import { money, fmtDateTime, sourceLabel, durationLabel } from '@/lib/format';
@@ -46,7 +47,8 @@ export async function logout() {
 /* ---------- Leads / customers ---------- */
 
 // All the lead + quote fields from the lead form.
-async function leadFields(fd) {
+async function leadFields(fd, before = null) {
+  const { gst } = await getBusiness();
   const quote = s(fd, 'quote_price');
   return {
     name: s(fd, 'name'),
@@ -56,7 +58,7 @@ async function leadFields(fd) {
     source: SOURCE_KEYS.includes(s(fd, 'source')) ? s(fd, 'source') : null,
     campaign: s(fd, 'campaign') || null,
     service_id: n(fd, 'service_id'),
-    quote_cents: quote ? dollarsToCents(quote) : null,
+    quote_cents: quote ? totalFrom(dollarsToCents(quote), gst, before?.quote_cents) : null,
     quote_minutes: n(fd, 'quote_minutes'),
     property_type: s(fd, 'property_type') || null,
     job_details: s(fd, 'job_details') || null,
@@ -95,7 +97,7 @@ export async function createLead(fd) {
 // Lead fields shown in the activity history when they change.
 const LEAD_LOG_FIELDS = [
   ['name', 'Name'], ['phone', 'Mobile'], ['email', 'Email'], ['address', 'Address'],
-  ['service_id', 'Service'], ['quote_cents', 'Quoted price', money], ['quote_minutes', 'Estimated time', durationLabel],
+  ['service_id', 'Service'], ['quote_cents', 'Quoted total', money], ['quote_minutes', 'Estimated time', durationLabel],
   ['property_type', 'Property type'], ['job_details', 'Job details'], ['access_notes', 'Access notes'],
   ['preferred_time', 'Preferred times'], ['source', 'Source', sourceLabel], ['campaign', 'Campaign'],
   ['status', 'Stage'], ['assigned_to', 'Assigned staff'], ['notes', 'Notes'],
@@ -108,10 +110,10 @@ export async function createLeadAndBook(fd) { fd.set('then', 'book'); return cre
 export async function updateLead(fd) {
   const user = await requireUser();
   const id = n(fd, 'id');
-  const f = await leadFields(fd);
+  const before = await one(`SELECT * FROM customers WHERE id = $1`, [id]);
+  const f = await leadFields(fd, before);
   if (!f.name) go(`/leads/${id}`, 'err', 'Name is required');
   const status = LEAD_STATUSES.some((x) => x.key === s(fd, 'status')) ? s(fd, 'status') : 'new';
-  const before = await one(`SELECT * FROM customers WHERE id = $1`, [id]);
   await q(
     `UPDATE customers SET name=$2, phone=$3, email=$4, address=$5, source=coalesce($6, source), campaign=$7, service_id=$8,
             quote_cents=$9, quote_minutes=$10, property_type=$11, job_details=$12, access_notes=$13, preferred_time=$14,
@@ -218,7 +220,8 @@ export async function messageCustomer(fd) {
 
 /* ---------- Bookings ---------- */
 
-async function bookingFields(fd) {
+async function bookingFields(fd, before = null) {
+  const { gst } = await getBusiness();
   const service = n(fd, 'service_id') ? await one(`SELECT * FROM services WHERE id = $1`, [n(fd, 'service_id')]) : null;
   const priceRaw = s(fd, 'price');
   // The time picker fills date + time; "type a time" fills starts_at directly.
@@ -229,7 +232,8 @@ async function bookingFields(fd) {
     technician_id: n(fd, 'technician_id'),
     starts_local: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(starts) ? starts : '',
     duration: Math.max(15, n(fd, 'duration_minutes') || service?.duration_minutes || 120),
-    price: priceRaw ? dollarsToCents(priceRaw) : service?.price_cents || 0,
+    // Typed prices and the price list are before GST; the booking keeps the full amount to pay.
+    price: totalFrom(priceRaw ? dollarsToCents(priceRaw) : service?.price_cents || 0, gst, before?.price_cents),
     address: s(fd, 'address') || null,
     notes: s(fd, 'notes') || null,
   };
@@ -248,8 +252,9 @@ function keep(fd, extra = {}) {
 
 export async function createBooking(fd) {
   const user = await requireUser();
-  const f = await bookingFields(fd);
   let customerId = n(fd, 'customer_id');
+  const lead = customerId ? await one(`SELECT quote_cents AS price_cents FROM customers WHERE id = $1`, [customerId]) : null;
+  const f = await bookingFields(fd, lead); // an unchanged quote keeps its exact total
   if (!f.starts_local) go(`/bookings/new?${keep(fd)}`, 'err', 'Pick a date and a time');
   if (!customerId) {
     const name = s(fd, 'new_name');
@@ -312,11 +317,11 @@ export async function createBooking(fd) {
 export async function updateBooking(fd) {
   const user = await requireUser();
   const id = n(fd, 'id');
-  const f = await bookingFields(fd);
-  if (!f.starts_local) go(`/bookings/${id}`, 'err', 'Pick a date and a time');
   const BOOKING_Q = `SELECT b.*, t.name AS tech, s.name AS service FROM bookings b
     LEFT JOIN technicians t ON t.id = b.technician_id LEFT JOIN services s ON s.id = b.service_id WHERE b.id = $1`;
   const before = await one(BOOKING_Q, [id]);
+  const f = await bookingFields(fd, before);
+  if (!f.starts_local) go(`/bookings/${id}`, 'err', 'Pick a date and a time');
   try {
     await saveBooking({ ...f, id });
   } catch (e) {
@@ -330,7 +335,7 @@ export async function updateBooking(fd) {
     new Date(before.starts_at).getTime() !== new Date(after.starts_at).getTime());
   const diff = describeChanges(before, after, [
     ['starts_at', 'Time', fmtDateTime], ['tech', 'Technician'], ['service', 'Service'], ['duration_minutes', 'Length', durationLabel],
-    ['price_cents', 'Price', money], ['address', 'Address'], ['notes', 'Job notes'],
+    ['price_cents', 'Total price', money], ['address', 'Address'], ['notes', 'Job notes'],
   ]);
   if (diff) await logActivity({ customerId: after.customer_id, bookingId: id, userId: user.id, action: 'Booking changed', details: diff });
   syncBooking(id).catch(() => {});
@@ -653,7 +658,7 @@ export async function saveInvoiceAction(fd) {
     unit_cents: dollarsToCents(price[i]),
   }));
   const date = (k, def) => (/^\d{4}-\d{2}-\d{2}$/.test(s(fd, k)) ? s(fd, k) : def);
-  const t = await saveInvoice(id, {
+  const t = await saveInvoice(inv, {
     bill_to_name: s(fd, 'bill_to_name') || inv.bill_to_name, bill_to_address: s(fd, 'bill_to_address') || null,
     bill_to_email: s(fd, 'bill_to_email') || null, bill_to_phone: s(fd, 'bill_to_phone') || null,
     issue_date: date('issue_date', inv.issue_date), due_date: date('due_date', inv.due_date), notes: s(fd, 'notes') || null,
