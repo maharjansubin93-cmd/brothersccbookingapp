@@ -56,6 +56,7 @@ export default async function Dashboard({ searchParams }) {
     <>
       <Flash sp={sp} />
       <div className="hero glow">
+        <div className="aurora" aria-hidden="true"><i /><i /></div>
         <Steam />
         <div className="herotext">
           <h1>{greeting(tz)}, {user.name.split(' ')[0]}</h1>
@@ -70,15 +71,15 @@ export default async function Dashboard({ searchParams }) {
         <div className="card stat green"><StatIcon name="paid" /><div className="n">{money(stats.paid_month)}</div><div className="l">Paid this month{gst && ' (inc GST)'}</div></div>
       </div>
 
-      <div className="split" style={{ marginBottom: 16 }}>
-        <div className="card"><TrendChart /></div>
-        <div className="card">
+      <div className="split" style={{ marginBottom: 22 }}>
+        <div className="card glowcard"><TrendChart /></div>
+        <div className="card glowcard violet">
           <div className="row between"><h2>Leads by stage</h2><Link href="/leads" className="sub">Leads board →</Link></div>
           <Pipeline rows={pipeline} />
         </div>
       </div>
 
-      <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card glowcard warm" style={{ marginBottom: 22 }}>
         <LeadSourceChart />
       </div>
 

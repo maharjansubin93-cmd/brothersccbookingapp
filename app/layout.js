@@ -3,7 +3,10 @@ import './globals.css';
 export const metadata = {
   title: process.env.APP_NAME || 'Brothers Carpet & Pest Solutions System',
   robots: { index: false, follow: false },
-  icons: { icon: process.env.FAVICON_URL || 'https://google.brotherscc.com.au/login/wp-content/uploads/2026/10/cropped-Untitled-design-8-32x32.png' },
+  // Home screen icons: iPhones use the apple one, Android phones the ones listed in the manifest.
+  icons: { icon: process.env.FAVICON_URL || '/icons/favicon-48.png', apple: '/icons/apple-touch-icon.png' },
+  manifest: '/manifest.webmanifest',
+  other: { 'apple-mobile-web-app-title': 'Brothers' },
 };
 
 export default function RootLayout({ children }) {

@@ -379,17 +379,18 @@ textarea.mono { font-family: ui-monospace, Menlo, monospace; font-size: .84rem; 
    don't loop background, filter, width or box-shadow. */
 :root {
   --aqua: #0b7f9e;
-  --ease: cubic-bezier(.2, .8, .3, 1);
+  --ease: cubic-bezier(.22, 1, .36, 1);
 }
 html { background: var(--bg); }
 .sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.sky i { position: absolute; width: 90vmax; height: 90vmax; border-radius: 50%; will-change: transform; }
-.sky i:nth-child(1) { left: -35vmax; top: -40vmax; background: radial-gradient(closest-side, rgba(31,111,235,.24), rgba(31,111,235,0)); animation: drift1 26s ease-in-out infinite alternate; }
-.sky i:nth-child(2) { right: -35vmax; top: -10vmax; background: radial-gradient(closest-side, rgba(20,184,190,.24), rgba(20,184,190,0)); animation: drift2 32s ease-in-out infinite alternate; }
-.sky i:nth-child(3) { left: 5vmax; bottom: -60vmax; background: radial-gradient(closest-side, rgba(255,176,84,.20), rgba(255,176,84,0)); animation: drift3 38s ease-in-out infinite alternate; }
-@keyframes drift1 { to { transform: translate3d(38vmax, 16vmax, 0) scale(1.15); } }
-@keyframes drift2 { to { transform: translate3d(-34vmax, 22vmax, 0) scale(.9); } }
-@keyframes drift3 { to { transform: translate3d(26vmax, -20vmax, 0) scale(1.1); } }
+/* Drawn small and scaled up: the same soft colours for a ninth of the graphics memory */
+.sky i { position: absolute; width: 30vmax; height: 30vmax; border-radius: 50%; will-change: transform; }
+.sky i:nth-child(1) { left: -5vmax; top: -10vmax; background: radial-gradient(closest-side, rgba(31,111,235,.24), rgba(31,111,235,0)); animation: drift1 26s ease-in-out infinite alternate; }
+.sky i:nth-child(2) { right: -5vmax; top: 20vmax; background: radial-gradient(closest-side, rgba(20,184,190,.24), rgba(20,184,190,0)); animation: drift2 32s ease-in-out infinite alternate; }
+.sky i:nth-child(3) { left: 35vmax; bottom: -30vmax; background: radial-gradient(closest-side, rgba(255,176,84,.20), rgba(255,176,84,0)); animation: drift3 38s ease-in-out infinite alternate; }
+@keyframes drift1 { from { transform: scale(3); } to { transform: translate3d(38vmax, 16vmax, 0) scale(3.45); } }
+@keyframes drift2 { from { transform: scale(3); } to { transform: translate3d(-34vmax, 22vmax, 0) scale(2.7); } }
+@keyframes drift3 { from { transform: scale(3); } to { transform: translate3d(26vmax, -20vmax, 0) scale(3.3); } }
 
 /* Banners: an aqua version fades in and out over the navy one */
 .glow, .topstrip { position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(110deg, var(--navy-deep), var(--navy) 45%, #1c62d1); }
@@ -419,7 +420,7 @@ html { background: var(--bg); }
 .hero h1 { font-size: 1.9rem; }
 .herotext > div { color: #dce8ff; }
 .herostats { position: relative; margin: -48px 18px 18px; }
-.stat { --c: var(--brand); --soft: #e6effe; position: relative; border: 1px solid var(--line); box-shadow: 0 10px 26px rgba(23, 70, 162, .10); animation: rise .5s var(--ease) backwards; }
+.stat { --c: var(--brand); --soft: #e6effe; position: relative; border: 1px solid var(--line); box-shadow: 0 10px 26px rgba(23, 70, 162, .10); animation: rise .7s var(--ease) backwards; }
 .stat.aqua { --c: var(--aqua); --soft: #def4f7; }
 .stat.amber { --c: #b45309; --soft: #fef0d9; }
 .stat.green { --c: #15803d; --soft: #def7e6; }
@@ -430,8 +431,8 @@ html { background: var(--bg); }
 .stat:nth-child(4) { animation-delay: .18s; }
 
 /* Pages ease in when opened */
-@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
-.main > * { animation: rise .35s var(--ease) backwards; }
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
+.main > * { animation: rise .55s var(--ease) backwards; }
 .main > :nth-child(3) { animation-delay: .04s; }
 .main > :nth-child(4) { animation-delay: .08s; }
 .flash { animation: drop .4s var(--ease) backwards; }
@@ -442,11 +443,11 @@ html { background: var(--bg); }
 .navlinks a::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(110deg, var(--navy), var(--brand)); opacity: 0; transform: scale(.8); transition: opacity .25s, transform .3s var(--ease); }
 .navlinks a.on, .navlinks a.on:hover { color: #fff; background: none; }
 .navlinks a.on::before { opacity: 1; transform: none; }
-.btn { transition: transform .18s var(--ease), box-shadow .18s, filter .18s; }
+.btn { transition: transform .3s var(--ease); }
 .btn:active:not(:disabled) { transform: scale(.96); }
 .btn:not(.ghost, .grey, .danger, .google) { position: relative; overflow: hidden; border-color: transparent; background: linear-gradient(110deg, var(--navy), var(--brand)) border-box; }
 .btn:not(.ghost, .grey, .danger, .google)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%); transform: translateX(-110%); }
-.btn:not(.ghost, .grey, .danger, .google):hover::after { transform: translateX(110%); transition: transform .6s; }
+.btn:not(.ghost, .grey, .danger, .google):hover::after { transform: translateX(110%); transition: transform .8s var(--ease); }
 .tabs a, .chip, .seg a, .seg button { transition: background-color .2s, color .2s, border-color .2s; }
 .chip.on { animation: pop .3s var(--ease); }
 @keyframes pop { 50% { transform: scale(1.1); } }
@@ -465,7 +466,7 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px rgba(31, 111, 
 .col:nth-child(4) { animation-delay: .15s; }
 .col:nth-child(5) { animation-delay: .2s; }
 .col:nth-child(6) { animation-delay: .25s; }
-.lead, .job, .dvjob { transition: transform .2s var(--ease), box-shadow .2s, border-color .2s; }
+.lead, .job, .dvjob { transition: transform .35s var(--ease), box-shadow .35s, border-color .2s; }
 .lead { border-radius: 10px; }
 .lead:hover { border-color: var(--c); }
 .lead:hover, .job:hover { transform: translateY(-3px); box-shadow: 0 10px 22px rgba(23, 70, 162, .16); }
@@ -473,12 +474,12 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px rgba(31, 111, 
 /* Lists and tables */
 tbody tr { transition: background-color .15s; }
 .main tbody tr:hover { background: #f5f9ff; }
-.list > a > :first-child { transition: transform .2s var(--ease); }
+.list > a > :first-child { transition: transform .35s var(--ease); }
 .list > a:hover { text-decoration: none; }
 .list > a:hover > :first-child { transform: translateX(5px); }
 
 /* Lead-source bars grow from the left */
-.srcbar { background: linear-gradient(90deg, var(--navy), var(--brand)); border-radius: 0 8px 8px 0; transform-origin: left; animation: grow .7s var(--ease) backwards; animation-delay: calc(var(--i, 0) * 60ms + .1s); }
+.srcbar { background: linear-gradient(90deg, var(--navy), var(--brand)); border-radius: 0 8px 8px 0; transform-origin: left; animation: grow .9s var(--ease) backwards; animation-delay: calc(var(--i, 0) * 60ms + .1s); }
 @keyframes grow { from { transform: scaleX(0); } }
 
 /* Leads board: dragging */
@@ -513,7 +514,7 @@ tbody tr { transition: background-color .15s; }
 .trend text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 .gridline { stroke: var(--line); }
 .barback { fill: var(--brand-soft); }
-.tbar { fill: var(--brand); transform-box: fill-box; transform-origin: bottom; transition: opacity .15s; animation: growup .5s var(--ease) backwards; animation-delay: calc(var(--i) * 12ms); }
+.tbar { fill: var(--brand); transform-box: fill-box; transform-origin: bottom; transition: opacity .15s; animation: growup .8s var(--ease) backwards; animation-delay: calc(var(--i) * 12ms); }
 .tbar.dim { opacity: .45; }
 @keyframes growup { from { transform: scaleY(0); } }
 .trendempty { position: absolute; inset: 40% 0 auto; text-align: center; color: var(--muted); font-size: .9rem; }
@@ -550,6 +551,45 @@ tbody tr { transition: background-color .15s; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
+/* Dashboard: cards give off a soft coloured glow that slowly breathes.
+   The glow is a ready-drawn shadow on its own layer; only its opacity changes. */
+.stat, .glowcard { --g1: var(--c, var(--brand)); --g2: var(--c, var(--aqua)); position: relative; isolation: isolate; background: none; border-color: transparent; }
+.stat::before, .glowcard::before { content: ""; position: absolute; inset: 0; z-index: -2; border-radius: inherit; pointer-events: none; opacity: .5;
+  box-shadow: -8px 10px 34px -8px var(--g1), 8px 10px 34px -8px var(--g2), 0 0 0 1px var(--g1);
+  will-change: opacity; animation: breathe 5s ease-in-out infinite alternate; }
+.stat::after, .glowcard::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: #fff; }
+.stat::after { background: radial-gradient(130% 150% at 100% 0, var(--soft), #fff 62%); }
+.stat { box-shadow: none; transition: transform .45s var(--ease); }
+.stat:nth-child(2)::before { animation-delay: -1.6s; }
+.stat:nth-child(3)::before { animation-delay: -3.2s; }
+.stat:nth-child(4)::before { animation-delay: -4.8s; }
+/* The big cards keep a still glow: moving layers that size are what makes a page stutter */
+.glowcard { box-shadow: none; }
+.glowcard::before { animation: none; will-change: auto; opacity: .42; }
+.glowcard.violet { --g1: #6d5bd0; --g2: #1f6feb; }
+.glowcard.warm { --g1: #0b7f9e; --g2: #f59e0b; }
+@keyframes breathe { from { opacity: .22; } to { opacity: .62; } }
+@media (hover: hover) { .stat:hover { transform: translate3d(0, -4px, 0); } }
+.staticon { background: linear-gradient(140deg, #fff, var(--soft)); box-shadow: 0 4px 14px -4px var(--c); }
+
+/* Banner: two lights drift across it */
+.hero { box-shadow: 0 18px 44px -6px rgba(31, 111, 235, .42), 0 6px 26px rgba(11, 127, 158, .26); }
+/* The lights replace the colour fade and two of the steam wisps here */
+.hero::before { animation: none; opacity: .35; }
+.hero .steam i:nth-child(n + 4) { display: none; }
+.aurora { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.aurora i { position: absolute; width: 220px; height: 220px; border-radius: 50%; will-change: transform; }
+.aurora i:nth-child(1) { left: 12%; top: -40px; background: radial-gradient(closest-side, rgba(56, 214, 226, .55), rgba(56, 214, 226, 0)); animation: aurora1 16s ease-in-out infinite alternate; }
+.aurora i:nth-child(2) { right: 14%; top: -30px; background: radial-gradient(closest-side, rgba(139, 116, 255, .6), rgba(139, 116, 255, 0)); animation: aurora2 20s ease-in-out infinite alternate; }
+@keyframes aurora1 { from { transform: scale(2.2); } to { transform: translate3d(420px, 30px, 0) scale(3); } }
+@keyframes aurora2 { from { transform: scale(2.8); } to { transform: translate3d(-380px, 20px, 0) scale(2.1); } }
+
+/* Graph bars glow in their own colour */
+.glowcard .srcbar { box-shadow: 0 2px 12px -2px rgba(31, 111, 235, .6); }
+.glowcard .tbar { fill: url(#barglow); }
+
+@media print { .stat::before, .glowcard::before, .aurora { display: none; } .stat, .glowcard { border-color: var(--line); } }
+
 /* Laptops: tighten the menu so the buttons on the right always fit */
 @media (min-width: 901px) and (max-width: 1500px) {
   .navbar { gap: 12px; padding: 10px 18px; }
@@ -569,7 +609,7 @@ tbody tr { transition: background-color .15s; }
 .chatrows { overflow-y: auto; flex: 1; }
 .chatrow { display: flex; gap: 11px; align-items: center; width: 100%; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: background-color .15s; }
 .chatrow:hover { background: #f5f9ff; }
-.chatrow.on { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+.chatrow.on { background: #e6eaf2; box-shadow: inset 3px 0 0 var(--navy); }
 .chatrow:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .chatrow-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .chatrow-top, .chatrow-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
@@ -639,3 +679,6 @@ tbody tr { transition: background-color .15s; }
 .chatrow.unread time { color: var(--brand); font-weight: 600; }
 .chat-who .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .chat-head { padding: 10px 12px; gap: 8px; } .chat-head .avatar { display: none; } }
+
+/* Lets graphs shrink again when the screen gets narrower, e.g. turning a phone upright */
+.split > *, .stack > * { min-width: 0; }

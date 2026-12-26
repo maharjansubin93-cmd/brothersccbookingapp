@@ -110,6 +110,7 @@ export default function TrendChart() {
           <>
             <svg width={width} height={H} tabIndex={0} role="img" aria-label={`${m.title}, last ${RANGES[shown]}: ${m.show(total)} in total. Use the arrow keys to read each bar.`}
                  onPointerMove={point} onPointerDown={point} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setAt(null); }} onKeyDown={key} onBlur={() => setAt(null)}>
+              <defs><linearGradient id="barglow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#18a8c4" /><stop offset="1" stopColor="#1f6feb" /></linearGradient></defs>
               {[0, max / 2, max].map((v) => (
                 <g key={v}>
                   <line x1={left} x2={width} y1={y(v)} y2={y(v)} className="gridline" />
