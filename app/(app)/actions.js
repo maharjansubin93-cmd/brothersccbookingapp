@@ -5,7 +5,8 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { q, one } from '@/lib/db';
-import { requireUser, requireAdmin } from '@/lib/auth';
+import { requireUser, requireOwner } from '@/lib/auth';
+import { ROLES } from '@/lib/roles';
 import { SESSION_COOKIE } from '@/lib/session';
 import { config } from '@/lib/config';
 import { dollarsToCents, LEAD_STATUSES, SOURCE_KEYS } from '@/lib/format';
@@ -191,7 +192,7 @@ export async function addNote(fd) {
 }
 
 export async function deleteLead(fd) {
-  await requireAdmin();
+  await requireOwner();
   await q(`DELETE FROM customers WHERE id = $1`, [n(fd, 'id')]);
   revalidatePath('/leads');
   go('/leads', 'ok', 'Lead deleted');
@@ -398,7 +399,7 @@ export async function markBookingPaid(fd) {
 }
 
 export async function markBookingUnpaid(fd) {
-  const user = await requireAdmin();
+  const user = await requireOwner();
   const id = n(fd, 'id');
   await q(`UPDATE bookings SET payment_status='unpaid', payment_method=NULL, paid_at=NULL, updated_at=now() WHERE id=$1`, [id]);
   await logActivity({ bookingId: id, userId: user.id, action: 'Payment undone', details: 'Marked unpaid again' });
@@ -406,7 +407,7 @@ export async function markBookingUnpaid(fd) {
 }
 
 export async function deleteBooking(fd) {
-  const user = await requireAdmin();
+  const user = await requireOwner();
   const id = n(fd, 'id');
   const b = await one(`SELECT customer_id, starts_at FROM bookings WHERE id = $1`, [id]);
   await removeEvent(id);
@@ -427,8 +428,11 @@ export async function markAllRead() {
 
 /* ---------- Staff ---------- */
 
+// Anything unexpected becomes the lowest level.
+const roleFrom = (fd) => ROLES.find((r) => r.key === s(fd, 'role'))?.key || 'staff';
+
 export async function createStaff(fd) {
-  await requireAdmin();
+  await requireOwner();
   const email = s(fd, 'email').toLowerCase(), password = s(fd, 'password');
   if (!s(fd, 'name') || !email) go('/staff', 'err', 'Name and email are required');
   if (password.length < 10) go('/staff', 'err', 'Password must be at least 10 characters');
@@ -436,17 +440,17 @@ export async function createStaff(fd) {
   if (exists) go('/staff', 'err', 'Someone already uses that email');
   await q(
     `INSERT INTO users (name, email, phone, password_hash, role) VALUES ($1,$2,$3,$4,$5)`,
-    [s(fd, 'name'), email, s(fd, 'phone') || null, await bcrypt.hash(password, 12), s(fd, 'role') === 'admin' ? 'admin' : 'staff']
+    [s(fd, 'name'), email, s(fd, 'phone') || null, await bcrypt.hash(password, 12), roleFrom(fd)]
   );
   go('/staff', 'ok', `Added ${s(fd, 'name')}. Give them the email and password to sign in.`);
 }
 
 export async function updateStaff(fd) {
-  const admin = await requireAdmin();
+  const owner = await requireOwner();
   const id = n(fd, 'id');
-  const role = s(fd, 'role') === 'admin' ? 'admin' : 'staff';
+  const role = roleFrom(fd);
   const active = s(fd, 'is_active') === 'true';
-  if (id === admin.id && (!active || role !== 'admin')) go('/staff', 'err', "You can't remove your own admin access");
+  if (id === owner.id && (!active || role !== 'admin')) go('/staff', 'err', "You can't remove your own owner access");
   await q(`UPDATE users SET name=$2, phone=$3, role=$4, is_active=$5, signed_out_at = CASE WHEN $5 THEN signed_out_at ELSE now() END WHERE id=$1`,
     [id, s(fd, 'name'), s(fd, 'phone') || null, role, active]);
   const pw = s(fd, 'password');
@@ -459,19 +463,34 @@ export async function updateStaff(fd) {
   go('/staff', 'ok', 'Staff member updated');
 }
 
+export async function updateOwnDetails(fd) {
+  const user = await requireUser();
+  const name = s(fd, 'name'), email = s(fd, 'email').toLowerCase();
+  if (!name || !email.includes('@')) go('/account', 'err', 'Name and email are required');
+  if (email !== user.email) {
+    // The email is the sign-in, so changing it needs the password.
+    const row = await one(`SELECT password_hash FROM users WHERE id = $1`, [user.id]);
+    if (!(await bcrypt.compare(s(fd, 'current'), row.password_hash))) go('/account', 'err', 'Enter your current password to change your email');
+    if (await one(`SELECT 1 FROM users WHERE email = $1 AND id <> $2`, [email, user.id])) go('/account', 'err', 'Someone already uses that email');
+  }
+  await q(`UPDATE users SET name = $2, phone = $3, email = $4 WHERE id = $1`, [user.id, name, s(fd, 'phone') || null, email]);
+  revalidatePath('/', 'layout');
+  go('/account', 'ok', 'Your details are saved');
+}
+
 export async function changeOwnPassword(fd) {
   const user = await requireUser();
   const row = await one(`SELECT password_hash FROM users WHERE id = $1`, [user.id]);
-  if (!(await bcrypt.compare(s(fd, 'current'), row.password_hash))) go('/staff', 'err', 'Current password is wrong');
-  if (s(fd, 'next').length < 10) go('/staff', 'err', 'New password must be at least 10 characters');
+  if (!(await bcrypt.compare(s(fd, 'current'), row.password_hash))) go('/account', 'err', 'Current password is wrong');
+  if (s(fd, 'next').length < 10) go('/account', 'err', 'New password must be at least 10 characters');
   await q(`UPDATE users SET password_hash = $2 WHERE id = $1`, [user.id, await bcrypt.hash(s(fd, 'next'), 12)]);
-  go('/staff', 'ok', 'Password changed');
+  go('/account', 'ok', 'Password changed');
 }
 
 /* ---------- Settings ---------- */
 
 export async function saveService(fd) {
-  await requireAdmin();
+  await requireOwner();
   const id = n(fd, 'id');
   const vals = [s(fd, 'name'), dollarsToCents(s(fd, 'price')), n(fd, 'duration_minutes') || 120, s(fd, 'is_active') !== 'false',
     String(fd.get('prep_instructions') || '').replace(/\r\n?/g, '\n').trim() || null];
@@ -482,7 +501,7 @@ export async function saveService(fd) {
 }
 
 export async function sendTest(fd) {
-  const user = await requireAdmin();
+  const user = await requireOwner();
   const to = s(fd, 'to');
   const r = s(fd, 'channel') === 'email'
     ? await sendEmail({ to, subject: 'Test email', body: `Test email from ${config.business.name}. Email is working.`, kind: 'test', userId: user.id })
@@ -495,7 +514,7 @@ export async function sendTest(fd) {
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export async function saveTechnician(fd) {
-  await requireAdmin();
+  await requireOwner();
   const id = n(fd, 'id');
   const name = s(fd, 'name');
   if (!name) go('/settings?tab=technicians', 'err', 'Technician name is required');
@@ -516,7 +535,7 @@ export async function saveTechnician(fd) {
 /* ---------- Booking times ---------- */
 
 export async function saveBookingTimes(fd) {
-  await requireAdmin();
+  await requireOwner();
   const slot = n(fd, 'slot_minutes'), buffer = n(fd, 'buffer_minutes');
   if (![15, 20, 30, 45, 60].includes(slot)) go('/settings?tab=times', 'err', 'Pick a start-time gap');
   if (buffer === null || buffer < 0 || buffer > 240) go('/settings?tab=times', 'err', 'Travel time must be 0–240 minutes');
@@ -529,7 +548,7 @@ export async function saveBookingTimes(fd) {
 const TEMPLATE_KEYS = ['quote', 'confirmation', 'reminder_48h', 'reminder_24h', 'reminder_8h', 'reminder_1h', 'payment_request', 'invoice', 'payment_received', 'technician_job'];
 
 export async function saveTemplate(fd) {
-  await requireAdmin();
+  await requireOwner();
   const kind = s(fd, 'kind');
   if (!TEMPLATE_KEYS.includes(kind)) go('/settings?tab=templates', 'err', 'Unknown template');
   const clean = (k) => String(fd.get(k) || '').replace(/\r\n?/g, '\n').trim();
@@ -543,7 +562,7 @@ export async function saveTemplate(fd) {
 }
 
 export async function resetTemplate(fd) {
-  await requireAdmin();
+  await requireOwner();
   const kind = s(fd, 'kind');
   if (!TEMPLATE_KEYS.includes(kind)) go('/settings?tab=templates', 'err', 'Unknown template');
   for (const part of ['sms', 'subject', 'email']) await deleteSetting(`tpl.${kind}.${part}`);
@@ -553,7 +572,7 @@ export async function resetTemplate(fd) {
 /* ---------- SMS number ---------- */
 
 export async function saveSmsFrom(fd) {
-  await requireAdmin();
+  await requireOwner();
   let from = s(fd, 'sms_from') === '__custom' ? s(fd, 'sms_custom') : s(fd, 'sms_from');
   from = from.replace(/\s+/g, ' ').trim();
   // A phone number, or an alphanumeric sender ID (letters/numbers, max 11 characters).
@@ -567,7 +586,7 @@ export async function saveSmsFrom(fd) {
 /* ---------- Business details ---------- */
 
 export async function saveBusiness(fd) {
-  const user = await requireAdmin();
+  const user = await requireOwner();
   const vals = {};
   for (const [k] of BUSINESS_FIELDS) {
     if (k === 'gst_registered') vals[`biz.${k}`] = fd.get(k) ? 'true' : 'false';
@@ -584,7 +603,7 @@ export async function saveBusiness(fd) {
 /* ---------- Reminders ---------- */
 
 export async function saveReminders(fd) {
-  await requireAdmin();
+  await requireOwner();
   const hours = fd.getAll('reminder_hours').map(Number).filter((h) => REMINDER_HOURS.includes(h));
   await saveSettings({ reminder_hours: hours.join(',') });
   go('/settings?tab=reminders', 'ok', hours.length ? `Reminders on: ${hours.map((h) => `${h} hr`).join(', ')} before` : 'All automatic reminders are off');
@@ -593,7 +612,7 @@ export async function saveReminders(fd) {
 /* ---------- Google Calendar ---------- */
 
 export async function chooseCalendarAction(fd) {
-  const user = await requireAdmin();
+  const user = await requireOwner();
   const id = s(fd, 'calendar_id');
   if (!id) go('/settings?tab=calendar', 'err', 'Pick a calendar');
   const cals = await listCalendars().catch(() => []);
@@ -604,7 +623,7 @@ export async function chooseCalendarAction(fd) {
 }
 
 export async function disconnectCalendarAction() {
-  const user = await requireAdmin();
+  const user = await requireOwner();
   await disconnectCalendar();
   await logActivity({ userId: user.id, action: 'Google Calendar disconnected' });
   go('/settings?tab=calendar', 'ok', 'Google Calendar disconnected. Existing events stay in Google Calendar.');
@@ -613,7 +632,7 @@ export async function disconnectCalendarAction() {
 /* ---------- Invoices ---------- */
 
 export async function createInvoiceAction(fd) {
-  const user = await requireUser();
+  const user = await requireOwner();
   const customerId = n(fd, 'customer_id');
   if (!customerId) go('/invoices/new', 'err', 'Choose a customer');
   const inv = await createInvoice({ customerId, bookingId: n(fd, 'booking_id'), userId: user.id });
@@ -622,7 +641,7 @@ export async function createInvoiceAction(fd) {
 }
 
 export async function saveInvoiceAction(fd) {
-  const user = await requireUser();
+  const user = await requireOwner();
   const id = n(fd, 'id');
   const inv = await one(`SELECT * FROM invoices WHERE id = $1`, [id]);
   if (!inv) go('/invoices', 'err', 'Invoice not found');
@@ -658,7 +677,7 @@ export async function saveAndSendInvoiceAction(fd) {
 }
 
 export async function markInvoicePaidAction(fd) {
-  const user = await requireUser();
+  const user = await requireOwner();
   const id = n(fd, 'id'), method = s(fd, 'method');
   if (!['bank_transfer', 'cash', 'card'].includes(method)) go(`/invoices/${id}`, 'err', 'Pick how it was paid');
   const ok = await markInvoicePaid(id, method, user.id);
@@ -671,7 +690,7 @@ export async function markInvoicePaidAction(fd) {
 }
 
 export async function voidInvoiceAction(fd) {
-  const user = await requireUser();
+  const user = await requireOwner();
   const id = n(fd, 'id');
   const inv = await one(`UPDATE invoices SET status='void', updated_at=now() WHERE id=$1 AND status <> 'paid' RETURNING customer_id, number`, [id]);
   if (inv) await logActivity({ customerId: inv.customer_id, invoiceId: id, userId: user.id, action: 'Invoice voided', details: inv.number });
@@ -682,14 +701,14 @@ export async function voidInvoiceAction(fd) {
 /* ---------- Sample data ---------- */
 
 export async function addDemoAction() {
-  const user = await requireAdmin();
+  const user = await requireOwner();
   const r = await addDemoData(user.id);
   revalidatePath('/', 'layout');
   go('/settings', 'ok', `Added ${r.leads} sample leads and ${r.bookings} sample bookings. They're marked "Sample" and never get texts or emails.`);
 }
 
 export async function removeDemoAction() {
-  await requireAdmin();
+  await requireOwner();
   const n = await removeDemoData();
   revalidatePath('/', 'layout');
   go('/settings', 'ok', `Removed ${n} sample leads and their bookings, invoices and messages.`);

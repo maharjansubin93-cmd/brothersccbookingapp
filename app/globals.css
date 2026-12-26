@@ -37,6 +37,7 @@ p { margin: 0 0 8px; }
 .strip-user .dot.on { box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
 .strip-user button { background: rgba(255,255,255,.14); border: 0; color: #fff; padding: 4px 12px; border-radius: 30px; font: inherit; font-size: .76rem; cursor: pointer; margin-left: 6px; }
 .strip-user button:hover { background: rgba(255,255,255,.25); }
+.strip-user a { color: inherit; }
 .navbar { background: #fff; border-bottom: 1px solid var(--line); box-shadow: 0 4px 16px rgba(23, 70, 162, .06); display: flex; align-items: center; gap: 24px; padding: 10px 28px; }
 .navlogo { display: flex; align-items: center; flex: none; text-decoration: none !important; }
 .navlogo-img { height: 54px; width: auto; display: block; }

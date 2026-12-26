@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import { requestUrl } from '@/lib/appurl';
 import { gcalClient, saveConnection } from '@/lib/gcal';
 import { logActivity } from '@/lib/activity';
@@ -14,7 +15,7 @@ export async function GET(req) {
     return res;
   };
   const user = await getUser();
-  if (!user || user.role !== 'admin') return NextResponse.redirect(`${base}/login`);
+  if (!isOwner(user)) return NextResponse.redirect(`${base}/login`);
 
   const sp = req.nextUrl.searchParams;
   const expected = req.cookies.get('gcal_state')?.value || '', got = sp.get('state') || '';

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import { requestUrl } from '@/lib/appurl';
 import { GCAL_SCOPES, gcalClient, gcalConfigured } from '@/lib/gcal';
 
@@ -8,7 +9,7 @@ import { GCAL_SCOPES, gcalClient, gcalConfigured } from '@/lib/gcal';
 export async function GET() {
   const base = await requestUrl();
   const user = await getUser();
-  if (!user || user.role !== 'admin') return NextResponse.redirect(`${base}/login`);
+  if (!isOwner(user)) return NextResponse.redirect(`${base}/login`);
   if (!gcalConfigured()) return NextResponse.redirect(`${base}/settings?tab=calendar&err=${encodeURIComponent('Add the Google client ID and secret first (see the steps on this page)')}`);
   const state = crypto.randomBytes(24).toString('base64url');
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');

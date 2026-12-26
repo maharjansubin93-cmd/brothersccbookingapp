@@ -1,4 +1,5 @@
 import { requireUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { money, fmtTime, fmtDate, dayKey } from '@/lib/format';
@@ -40,11 +41,11 @@ export default async function Bookings({ searchParams }) {
   }
   const total = rows.filter((b) => b.status !== 'cancelled').reduce((t, b) => t + b.price_cents, 0);
 
-  await auth;
+  const user = await auth;
   return (
     <>
       <div className="pagehead">
-        <div><h1>Bookings</h1><div className="sub">{rows.length} bookings · {money(total)}</div></div>
+        <div><h1>Bookings</h1><div className="sub">{rows.length} bookings{isOwner(user) ? ` · ${money(total)}` : ''}</div></div>
         <div className="row"><Link className="btn ghost" href="/calendar">Calendar view</Link><Link className="btn" href="/bookings/new">+ New booking</Link></div>
       </div>
       <Flash sp={sp} />

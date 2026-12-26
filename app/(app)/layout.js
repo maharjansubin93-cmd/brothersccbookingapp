@@ -4,6 +4,7 @@ import { config } from '@/lib/config';
 import { unreadCount } from '@/lib/messaging';
 import Heartbeat from '@/components/Heartbeat';
 import NavLink from '@/components/NavLink';
+import { isOwner, roleLabel } from '@/lib/roles';
 import Logo from '@/components/Logo';
 import { rememberAppUrl } from '@/lib/appurl';
 import { logout } from './actions';
@@ -21,7 +22,7 @@ export default async function AppLayout({ children }) {
         <div className="topstrip">
           <span className="strip-title">{config.appName}</span>
           <div className="strip-user">
-            <span className="dot on" /> {user.name}{user.role === 'admin' ? ' · Admin' : ''}
+            <span className="dot on" /> <Link href="/account" title="My account">{user.name} · {roleLabel(user.role)}</Link>
             <form action={logout}><button>Sign out</button></form>
           </div>
         </div>
@@ -35,14 +36,15 @@ export default async function AppLayout({ children }) {
             />
           </Link>
           <nav className="navlinks">
-            <NavLink href="/">Dashboard</NavLink>
+            {isOwner(user) && <NavLink href="/">Dashboard</NavLink>}
             <NavLink href="/leads">Leads</NavLink>
             <NavLink href="/bookings">Bookings</NavLink>
             <NavLink href="/calendar">Calendar</NavLink>
-            <NavLink href="/invoices">Invoices</NavLink>
+            {isOwner(user) && <NavLink href="/invoices">Invoices</NavLink>}
             <NavLink href="/messages">Messages {unread > 0 && <span className="count">{unread}</span>}</NavLink>
-            <NavLink href="/staff">Staff</NavLink>
-            {user.role === 'admin' && <NavLink href="/settings">Settings</NavLink>}
+            {isOwner(user) && <NavLink href="/staff">Staff</NavLink>}
+            {isOwner(user) && <NavLink href="/settings">Settings</NavLink>}
+            <NavLink href="/account">My account</NavLink>
           </nav>
           <div className="navactions">
             <Link href="/leads/new" className="btn ghost">+ Lead</Link>

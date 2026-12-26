@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { q } from '@/lib/db';
-import { requireUser } from '@/lib/auth';
+import { requireOwner } from '@/lib/auth';
 import { config, integrations } from '@/lib/config';
 import { getBusiness } from '@/lib/business';
 import { loadInvoice } from '@/lib/invoices';
@@ -15,7 +15,7 @@ import { saveInvoiceAction, saveAndSendInvoiceAction, markInvoicePaidAction, voi
 export default async function InvoicePage({ params, searchParams }) {
   const { id } = await params;
   const sp = await searchParams;
-  await requireUser();
+  await requireOwner();
   const inv = await loadInvoice('id', parseInt(id, 10) || 0);
   if (!inv) notFound();
   const [biz, history] = await Promise.all([

@@ -27,7 +27,7 @@ Built with Next.js + PostgreSQL. Runs on **Railway** or **Hostinger** (Node.js w
 | **SMS & email** | TextMagic from your one number; replies land in **Messages**. Email through Resend. |
 | **Reminders** | Automatic SMS + email 24 hours and 2 hours before each job. |
 | **Payments** | Private payment page per booking with **Pay by card** (Stripe) and **bank transfer** details + reference. |
-| **Staff** | Sign in with email + password **or Sign in with Google**. Green dot = online now, grey = offline with "last seen". |
+| **Staff** | Two levels: Admin and Owner / developer. Sign in with email + password **or Sign in with Google**. Green dot = online now, grey = offline with "last seen". |
 | **Google Ads** | Paid jobs from Google Ads leads are reported back to Google Ads with their value (see below). |
 
 ---
@@ -37,12 +37,12 @@ Built with Next.js + PostgreSQL. Runs on **Railway** or **Hostinger** (Node.js w
 - **No secrets in the code or on GitHub.** Every password, API key, bank detail and database
   address is an *environment variable* entered on your host (Railway / Hostinger), never in a file.
   `.gitignore` blocks `.env` files from being uploaded. `.env.example` only lists the *names*.
-- **First-run set-up page** creates the first admin only while there are no accounts at all, then
-  closes for good. Open your new site and create your admin straight after the first deploy.
-- **Staff passwords** are stored as bcrypt hashes. Nobody, not even an admin, can read them.
+- **First-run set-up page** creates the first owner account only while there are no accounts at all, then
+  closes for good. Open your new site and create your owner login straight after the first deploy.
+- **Staff passwords** are stored as bcrypt hashes. Nobody, not even an owner, can read them.
   Minimum 10 characters.
 - **Lockout:** 5 wrong passwords for an account (or 20 from one internet address) locks it for
-  15 minutes. An admin resetting the password unlocks it.
+  15 minutes. An owner resetting the password unlocks it.
 - **Sign in with Google** only lets in people whose Google email already exists on the Staff page.
   Anyone else is refused.
 - **Sessions** use signed, HTTP-only, secure cookies that expire after 14 days. Signing out or being disabled
@@ -51,7 +51,9 @@ Built with Next.js + PostgreSQL. Runs on **Railway** or **Hostinger** (Node.js w
   and the webhooks (which check a secret / Stripe signature).
 - **Search engines are blocked** (`robots.txt` + `noindex` headers), and pages are never cached.
 - **Browser security headers**: content security policy, no framing (clickjacking), HSTS, no-sniff.
-- **Admin-only**: staff management, services/prices, Settings page (bank details, connections), deleting records.
+- **Two user levels**, set per person on the Staff page and enforced on the server (see `lib/roles.js`):
+  **Admin** (leads, quotes, bookings, calendar, messages, own account) and **Owner / developer** (everything:
+  live dashboard, invoices, staff, settings, deleting records).
 - The public website lead form is **switched off** (staff enter leads). Turn on with `LEAD_FORM_ENABLED=true` only if you need it.
 
 **Keep it that way:** keep the GitHub repository **Private**, and never paste keys into code, chat or GitHub issues.
@@ -82,12 +84,12 @@ Hostinger's built-in database is MySQL; this app needs **PostgreSQL**, so get a 
    Framework Next.js · Node 22 · build `npm run build` · start `npm start`.
 4. When it asks for environment variables, add just one:
    `DATABASE_URL` = the Supabase string from step 2. Deploy.
-5. Open your site. The first visit shows a **set-up page**: create your admin login. That's it.
+5. Open your site. The first visit shows a **set-up page**: create your owner login. That's it.
 
 ### Option B: Railway
 1. Railway → **New Project → Deploy from GitHub repo**, then **+ New → Database → PostgreSQL**.
 2. App service → **Variables** → `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`.
-3. **Settings → Networking → Generate Domain**, open it, and create your admin login.
+3. **Settings → Networking → Generate Domain**, open it, and create your owner login.
 
 ### What the app sets up by itself
 - Database tables and starter services (carpet + pest), on every start.

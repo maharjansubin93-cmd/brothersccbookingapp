@@ -82,7 +82,7 @@ export default function BookingFields({ services, technicians, d = {}, bookingId
         </div>
 
         {!technicians.length && (
-          <p className="sub">No technicians yet. An admin can add them in <a href="/settings?tab=technicians">Settings → Technicians</a>. You can still type a time below.</p>
+          <p className="sub">No technicians yet. An owner can add them in <a href="/settings?tab=technicians">Settings → Technicians</a>. You can still type a time below.</p>
         )}
         {loading && !avail && <p className="sub">Checking free times…</p>}
 

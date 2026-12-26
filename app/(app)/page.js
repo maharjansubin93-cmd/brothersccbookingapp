@@ -1,4 +1,4 @@
-import { requireUser } from '@/lib/auth';
+import { requireOwner } from '@/lib/auth';
 import Link from 'next/link';
 import { q, one } from '@/lib/db';
 import { ONLINE_SQL } from '@/lib/auth';
@@ -20,7 +20,7 @@ function greeting(timeZone) {
 export default async function Dashboard({ searchParams }) {
   const sp = await searchParams;
   // Check the sign-in at the same time as loading the data (faster); nothing is shown unless it passes.
-  const auth = requireUser();
+  const auth = requireOwner();
   auth.catch(() => {});
   const tz = config.timezone;
   const [stats, upcoming, leads, staff, pipeline] = await Promise.all([

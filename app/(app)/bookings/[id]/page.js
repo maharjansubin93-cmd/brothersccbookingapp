@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { q } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import { config, integrations } from '@/lib/config';
 import { money, fmtDateTime, toLocalInput, displayPhone, bookingRef, dayKey } from '@/lib/format';
 import { technicianOptions } from '@/lib/availability';
@@ -103,7 +104,7 @@ export default async function BookingPage({ params, searchParams }) {
             {b.payment_status === 'paid' ? (
               <div className="row between">
                 <p>Paid {fmtDateTime(b.paid_at)} by {b.payment_method?.replace('_', ' ')}.</p>
-                {user.role === 'admin' && <form action={markBookingUnpaid}><input type="hidden" name="id" value={b.id} /><button className="btn grey sm">Undo</button></form>}
+                {isOwner(user) && <form action={markBookingUnpaid}><input type="hidden" name="id" value={b.id} /><button className="btn grey sm">Undo</button></form>}
               </div>
             ) : (
               <>
@@ -123,22 +124,26 @@ export default async function BookingPage({ params, searchParams }) {
                 </form>
               </>
             )}
-            <p className="sub" style={{ marginTop: 12 }}>🎯 {gads}</p>
-            <div className="row between" style={{ marginTop: 12, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
-              <div>
-                <strong>Invoice</strong>
-                {invoices.map((i) => (
-                  <div key={i.id} className="row" style={{ gap: 6 }}><Link href={`/invoices/${i.id}`}>{i.number}</Link> <InvoiceBadge inv={i} /> <span className="sub">{money(i.total_cents)}</span></div>
-                ))}
-                {!invoices.length && <div className="sub">No invoice yet</div>}
-              </div>
-              {!invoices.some((i) => i.status !== 'void') && (
-                <form action={createInvoiceAction}>
-                  <input type="hidden" name="customer_id" value={b.customer_id} /><input type="hidden" name="booking_id" value={b.id} />
-                  <button className="btn ghost sm">Create invoice</button>
-                </form>
-              )}
-            </div>
+            {isOwner(user) && (
+              <>
+                <p className="sub" style={{ marginTop: 12 }}>🎯 {gads}</p>
+                <div className="row between" style={{ marginTop: 12, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+                  <div>
+                    <strong>Invoice</strong>
+                    {invoices.map((i) => (
+                      <div key={i.id} className="row" style={{ gap: 6 }}><Link href={`/invoices/${i.id}`}>{i.number}</Link> <InvoiceBadge inv={i} /> <span className="sub">{money(i.total_cents)}</span></div>
+                    ))}
+                    {!invoices.length && <div className="sub">No invoice yet</div>}
+                  </div>
+                  {!invoices.some((i) => i.status !== 'void') && (
+                    <form action={createInvoiceAction}>
+                      <input type="hidden" name="customer_id" value={b.customer_id} /><input type="hidden" name="booking_id" value={b.id} />
+                      <button className="btn ghost sm">Create invoice</button>
+                    </form>
+                  )}
+                </div>
+              </>
+            )}
             {cal.connected && cal.calendarId && (
               <p className="sub" style={{ marginTop: 10 }}>📅 Google Calendar: {b.gcal_error ? `couldn’t copy (${b.gcal_error}), retrying` : b.gcal_event_id ? `in “${cal.calendarName}”` : b.status === 'cancelled' ? 'removed' : 'being added…'}</p>
             )}
@@ -207,7 +212,7 @@ export default async function BookingPage({ params, searchParams }) {
             <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" name="notify_technician" defaultChecked /> If the technician or time changes, text the job to the technician</label>
             <button className="btn">Save changes</button>
           </form>
-          {user.role === 'admin' && (
+          {isOwner(user) && (
             <form action={deleteBooking}><input type="hidden" name="id" value={b.id} />
               <ConfirmButton message="Delete this booking permanently?">Delete booking</ConfirmButton></form>
           )}

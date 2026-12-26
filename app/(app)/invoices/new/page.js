@@ -1,13 +1,13 @@
 import Link from 'next/link';
 import { q } from '@/lib/db';
-import { requireUser } from '@/lib/auth';
+import { requireOwner } from '@/lib/auth';
 import { displayPhone, fmtDateTime, money } from '@/lib/format';
 import { Flash } from '@/components/ui';
 import { createInvoiceAction } from '../../actions';
 
 export default async function NewInvoice({ searchParams }) {
   const sp = await searchParams;
-  await requireUser();
+  await requireOwner();
   const [customers, bookings] = await Promise.all([
     q(`SELECT id, name, phone FROM customers ORDER BY updated_at DESC LIMIT 400`),
     q(`SELECT b.id, b.starts_at, b.price_cents, c.name AS customer_name, b.customer_id, s.name AS service_name

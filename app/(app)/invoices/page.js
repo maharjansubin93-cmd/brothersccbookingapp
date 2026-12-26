@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { q } from '@/lib/db';
-import { requireUser } from '@/lib/auth';
+import { requireOwner } from '@/lib/auth';
 import { money, fmtDay } from '@/lib/format';
 import { Flash, InvoiceBadge } from '@/components/ui';
 
@@ -14,7 +14,7 @@ const VIEWS = {
 
 export default async function Invoices({ searchParams }) {
   const sp = await searchParams;
-  const auth = requireUser();
+  const auth = requireOwner();
   auth.catch(() => {});
   const view = VIEWS[sp.view] ? sp.view : 'all';
   const search = (sp.q || '').trim();

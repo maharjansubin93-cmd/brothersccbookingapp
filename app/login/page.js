@@ -33,8 +33,8 @@ async function login(fd) {
 
 const ERRORS = {
   1: 'Wrong email or password.',
-  locked: 'Too many attempts. Please wait 15 minutes and try again, or ask an admin to reset your password.',
-  google_noaccount: "That Google account isn't set up in the system. Ask an admin to add your Google email on the Staff page.",
+  locked: 'Too many attempts. Please wait 15 minutes and try again, or ask the owner to reset your password.',
+  google_noaccount: "That Google account isn't set up in the system. Ask the owner to add your Google email on the Staff page.",
   google_failed: 'Google sign-in didn’t work. Please try again.',
   google_state: 'Your sign-in expired. Please try again.',
   google_cancel: 'Google sign-in was cancelled.',
@@ -102,7 +102,7 @@ export default async function LoginPage({ searchParams }) {
             <button className="btn block">Sign in</button>
           </form>
           <p className="sub" style={{ marginTop: 18, fontSize: '.8rem' }}>
-            Accounts are created by an admin. Forgotten your password? Ask an admin to reset it.
+            Accounts are created by the owner. Forgotten your password? Ask them to reset it.
           </p>
         </div>
       </section>

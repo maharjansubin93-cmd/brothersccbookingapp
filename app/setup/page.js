@@ -51,7 +51,7 @@ export default async function Setup({ searchParams }) {
         <Logo src={config.logoUrl} className="setup-logo" alt={config.business.name} />
         <h2>Welcome to {config.appName}</h2>
         <p className="sub" style={{ marginBottom: 18 }}>
-          Create the main admin account. You&apos;ll add the rest of your team after this.
+          Create the owner account. You&apos;ll add the rest of your team after this.
         </p>
         {ERR[sp?.err] && <div className="flash err">{ERR[sp.err]}</div>}
         <form action={createFirstAdmin}>
@@ -59,7 +59,7 @@ export default async function Setup({ searchParams }) {
           <div className="field"><label>Email (use your Google email if you want Sign in with Google later)</label><input name="email" type="email" autoComplete="username" required /></div>
           <div className="field"><label>Password (10+ characters)</label><input name="password" type="password" autoComplete="new-password" minLength={10} required /></div>
           <div className="field"><label>Password again</label><input name="password2" type="password" autoComplete="new-password" minLength={10} required /></div>
-          <button className="btn block">Create admin account</button>
+          <button className="btn block">Create owner account</button>
         </form>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import { config } from '@/lib/config';
 import { q } from '@/lib/db';
 
@@ -10,7 +11,7 @@ const RANGES = { days: ['day', 30], weeks: ['week', 12], months: ['month', 12] }
 
 // Leads added, jobs booked and money received per day/week/month, for the dashboard graph.
 export async function GET(req) {
-  if (!(await getUser())) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!isOwner(await getUser())) return NextResponse.json({ error: 'Owners only' }, { status: 403 });
   const asked = req.nextUrl.searchParams.get('range');
   const range = Object.hasOwn(RANGES, asked) ? asked : 'days';
   const [unit, count] = RANGES[range];

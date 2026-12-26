@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import { config } from '@/lib/config';
 import { dayKey, money } from '@/lib/format';
 
@@ -62,7 +63,7 @@ export default async function CalendarPage({ searchParams }) {
       ? `${label(from, { day: 'numeric', month: 'short' })} – ${label(to, { day: 'numeric', month: 'short', year: 'numeric' })}`
       : label(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-  await auth;
+  const user = await auth;
   return (
     <>
       <div className="pagehead">
@@ -96,7 +97,7 @@ export default async function CalendarPage({ searchParams }) {
       </div>
 
       {view === 'month' ? (
-        <MonthView days={days} rows={rows} month={date.slice(0, 7)} today={today} link={link} tech={tech} />
+        <MonthView days={days} rows={rows} month={date.slice(0, 7)} today={today} link={link} tech={tech} showMoney={isOwner(user)} />
       ) : view === 'week' ? (
         <div className="week">
           {days.map((d) => {
@@ -121,7 +122,7 @@ export default async function CalendarPage({ searchParams }) {
   );
 }
 
-function MonthView({ days, rows, month, today, link, tech }) {
+function MonthView({ days, rows, month, today, link, tech, showMoney }) {
   const MAX = 3;
   return (
     <div className="month">
@@ -133,7 +134,7 @@ function MonthView({ days, rows, month, today, link, tech }) {
           <div key={d} className={`mday ${d.slice(0, 7) !== month ? 'other' : ''} ${d === today ? 'today' : ''}`}>
             <div className="row between">
               <Link href={link({ view: 'day', date: d })} className="mnum">{Number(d.slice(8))}</Link>
-              {items.length > 0 && <span className="sub" style={{ fontSize: '.7rem' }}>{items.length} · {money(total)}</span>}
+              {items.length > 0 && <span className="sub" style={{ fontSize: '.7rem' }}>{items.length}{showMoney ? ` · ${money(total)}` : ''}</span>}
             </div>
             {items.slice(0, MAX).map((b) => (
               <Link key={b.id} href={`/bookings/${b.id}`} className="mjob" title={`${b.customer_name} · ${b.service_name || 'Booking'} · ${b.technician_name || 'No technician'}`}>

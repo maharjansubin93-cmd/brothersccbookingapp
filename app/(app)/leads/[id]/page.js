@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { q, one } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import { integrations } from '@/lib/config';
 import {
   LEAD_STATUSES, LEAD_SOURCES, PROPERTY_TYPES, money, fmtDateTime, displayPhone, durationLabel, timeAgo,
@@ -208,25 +209,27 @@ export default async function LeadPage({ params, searchParams }) {
             <button className="btn grey">Save note</button>
           </form>
 
-          <div className="card">
-            <div className="row between">
-              <h2>Invoices</h2>
-              <form action={createInvoiceAction}>
-                <input type="hidden" name="customer_id" value={c.id} />
-                {next && !invoices.some((i) => i.booking_id === next.id && i.status !== 'void') && <input type="hidden" name="booking_id" value={next.id} />}
-                <button className="btn ghost sm">+ Create invoice</button>
-              </form>
+          {isOwner(user) && (
+            <div className="card">
+              <div className="row between">
+                <h2>Invoices</h2>
+                <form action={createInvoiceAction}>
+                  <input type="hidden" name="customer_id" value={c.id} />
+                  {next && !invoices.some((i) => i.booking_id === next.id && i.status !== 'void') && <input type="hidden" name="booking_id" value={next.id} />}
+                  <button className="btn ghost sm">+ Create invoice</button>
+                </form>
+              </div>
+              <div className="list">
+                {invoices.map((i) => (
+                  <Link key={i.id} href={`/invoices/${i.id}`} className="row between" style={{ color: 'inherit' }}>
+                    <div><strong>{i.number}</strong> · {money(i.total_cents)}<div className="sub">by {i.created_by_name || 'unknown'} · {fmtDateTime(i.created_at)}</div></div>
+                    <InvoiceBadge inv={i} />
+                  </Link>
+                ))}
+                {!invoices.length && <div className="empty">No invoices yet.</div>}
+              </div>
             </div>
-            <div className="list">
-              {invoices.map((i) => (
-                <Link key={i.id} href={`/invoices/${i.id}`} className="row between" style={{ color: 'inherit' }}>
-                  <div><strong>{i.number}</strong> · {money(i.total_cents)}<div className="sub">by {i.created_by_name || 'unknown'} · {fmtDateTime(i.created_at)}</div></div>
-                  <InvoiceBadge inv={i} />
-                </Link>
-              ))}
-              {!invoices.length && <div className="empty">No invoices yet.</div>}
-            </div>
-          </div>
+          )}
 
           <div className="card">
             <h2>Activity</h2>
@@ -259,7 +262,7 @@ export default async function LeadPage({ params, searchParams }) {
             </div>
           </div>
 
-          {user.role === 'admin' && (
+          {isOwner(user) && (
             <form action={deleteLead} className="row">
               <input type="hidden" name="id" value={c.id} />
               <ConfirmButton message="Delete this lead, its bookings and messages? This can't be undone.">Delete this lead and its bookings</ConfirmButton>

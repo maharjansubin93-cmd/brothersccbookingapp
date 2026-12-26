@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getUser } from '@/lib/auth';
+import { isOwner } from '@/lib/roles';
 import { config } from '@/lib/config';
 import { q } from '@/lib/db';
 import { sourceLabel } from '@/lib/format';
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 // Leads by source for the dashboard chart. ?days=7|30|90|365 (0 = today only)
 export async function GET(req) {
-  if (!(await getUser())) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!isOwner(await getUser())) return NextResponse.json({ error: 'Owners only' }, { status: 403 });
   const days = [0, 7, 30, 90, 365].includes(+req.nextUrl.searchParams.get('days')) ? +req.nextUrl.searchParams.get('days') : 30;
 
   // "Today" and day ranges are counted in the business's own timezone.

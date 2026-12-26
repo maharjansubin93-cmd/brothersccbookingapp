@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { roleLabel } from '@/lib/roles';
 
 function ago(d) {
   if (!d) return 'never signed in';
@@ -32,7 +33,7 @@ export default function Presence({ initial = [], compact = false }) {
             <div className="row">
               <span className={`dot ${s.online ? 'on' : ''}`} />
               <strong>{s.name}</strong>
-              {s.role === 'admin' && <span className="badge">Admin</span>}
+              <span className="badge">{roleLabel(s.role)}</span>
             </div>
             <span className={s.online ? 'badge green' : 'sub'}>{s.online ? 'Online' : `Offline · ${ago(s.last_seen_at)}`}</span>
           </div>

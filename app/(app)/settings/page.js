@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { q } from '@/lib/db';
-import { requireAdmin } from '@/lib/auth';
+import { requireOwner } from '@/lib/auth';
 import { config, integrations } from '@/lib/config';
 import { money, displayPhone } from '@/lib/format';
 import { getSettings } from '@/lib/settings';
@@ -42,13 +42,13 @@ function Check({ ok, label, hint }) {
 
 export default async function Settings({ searchParams }) {
   const sp = await searchParams;
-  await requireAdmin();
+  await requireOwner();
   const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab : 'general';
 
   return (
     <>
       <div className="pagehead">
-        <div><h1>Settings</h1><div className="sub">Only admins can see this page.</div></div>
+        <div><h1>Settings</h1><div className="sub">Only owners can see this page.</div></div>
       </div>
       <nav className="settabs">
         {TABS.map(([k, label]) => <Link key={k} href={`/settings?tab=${k}`} className={tab === k ? 'on' : ''}>{label}</Link>)}
