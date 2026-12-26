@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 const PERIODS = [
@@ -65,23 +66,23 @@ export default function LeadSourceChart({ initial }) {
 
       {rows.length > 0 && !table && (
         <div className="srcchart" ref={box} style={{ position: 'relative' }} onMouseLeave={() => setTip(null)}>
-          {rows.map((r) => (
-            <div key={r.source} className="srcrow" onMouseMove={(e) => show(e, r)}
-                 tabIndex={0} onFocus={(e) => { const b = e.currentTarget.getBoundingClientRect(), o = box.current.getBoundingClientRect(); setTip({ x: b.left - o.left + 260, y: b.top - o.top, r }); }}
+          {rows.map((r, i) => (
+            <Link key={r.source} href={`/leads?source=${r.source}`} className="srcrow" style={{ '--i': i }} onMouseMove={(e) => show(e, r)}
+                 onFocus={(e) => { const b = e.currentTarget.getBoundingClientRect(), o = box.current.getBoundingClientRect(); setTip({ x: b.left - o.left + 260, y: b.top - o.top, r }); }}
                  onBlur={() => setTip(null)}
-                 aria-label={`${r.label}: ${r.leads} leads, ${r.booked} booked`}>
+                 aria-label={`${r.label}: ${r.leads} leads, ${r.booked} booked. Open these leads.`}>
               <span className="nm">{r.label}</span>
               <div className="srctrack">
                 <div className="srcbar" style={{ width: `calc(${(r.leads / max) * 100}% - 40px)` }} />
                 <span className="srcval">{r.leads}</span>
               </div>
-            </div>
+            </Link>
           ))}
           {tip && (
             <div className="tip" style={{ left: Math.max(90, Math.min(tip.x, (box.current?.offsetWidth || 400) - 90)), top: tip.y - 8 }}>
               <b>{tip.r.label}</b><br />
               {tip.r.leads} lead{tip.r.leads === 1 ? '' : 's'} · {pct(tip.r.leads, total)}% of all<br />
-              {tip.r.booked} booked ({pct(tip.r.booked, tip.r.leads)}%) · {aud(tip.r.paid_cents)} paid
+              {tip.r.booked} booked ({pct(tip.r.booked, tip.r.leads)}%) · {aud(tip.r.paid_cents)} paid<br />Click to see these leads
             </div>
           )}
         </div>

@@ -1,7 +1,8 @@
 import { requireUser } from '@/lib/auth';
 import Link from 'next/link';
 import { q } from '@/lib/db';
-import { LEAD_STATUSES, displayPhone, timeAgo, money } from '@/lib/format';
+import { LEAD_STATUSES, SOURCE_KEYS, displayPhone, timeAgo, money } from '@/lib/format';
+import LeadBoard from '@/components/LeadBoard';
 import { Flash, sourceLabel } from '@/components/ui';
 
 export default async function Leads({ searchParams }) {
@@ -10,26 +11,40 @@ export default async function Leads({ searchParams }) {
   auth.catch(() => {});
   const sp = await searchParams;
   const search = (sp.q || '').trim();
+  const source = SOURCE_KEYS.includes(sp.source) ? sp.source : '';
+  const stage = LEAD_STATUSES.some((x) => x.key === sp.stage) ? sp.stage : '';
   const params = [];
-  let where = '';
+  const where = [];
   if (search) {
     params.push(`%${search}%`);
-    where = `WHERE c.name ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1 OR c.address ILIKE $1`;
+    where.push(`(c.name ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1 OR c.address ILIKE $1)`);
+  }
+  if (source) {
+    params.push(source);
+    where.push(`c.source = $${params.length}`);
   }
   const rows = await q(
     `SELECT c.*, u.name AS assigned_name, sv.name AS service_name,
             (SELECT count(*)::int FROM messages m WHERE m.customer_id = c.id AND m.direction='in' AND NOT m.is_read) AS unread
        FROM customers c LEFT JOIN users u ON u.id = c.assigned_to LEFT JOIN services sv ON sv.id = c.service_id
-       ${where}
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY c.updated_at DESC LIMIT 600`,
     params
   );
 
   await auth;
+  // Only what the cards show goes to the browser.
+  const leads = rows.map((c) => ({
+    id: c.id, name: c.name, status: c.status, demo: c.is_demo, unread: c.unread,
+    contact: displayPhone(c.phone) || c.email || 'no contact',
+    job: c.service_name || c.quote_cents != null
+      ? `${c.service_name || 'Quote'}${c.quote_cents != null ? ` · ${money(c.quote_cents)}` : ''}${c.quote_sent_at ? ' · quote sent' : ''}` : '',
+    origin: `${sourceLabel(c.source)} · ${timeAgo(c.created_at)}${c.gclid ? ' · 🎯 Ads' : ''}`,
+  }));
   return (
     <>
       <div className="pagehead">
-        <div><h1>Leads</h1><div className="sub">Every customer and enquiry, by pipeline stage</div></div>
+        <div><h1>Leads</h1><div className="sub">Move leads from stage to stage, or open one for the details</div></div>
         <div className="row">
         <Link href="/leads/new" className="btn">+ New lead</Link>
         <form className="row" action="/leads">
@@ -40,32 +55,11 @@ export default async function Leads({ searchParams }) {
       </div>
       <Flash sp={sp} />
 
+      {source && (
+        <div className="filterbar">Showing leads from <strong>{sourceLabel(source)}</strong> <Link href="/leads">Show all</Link></div>
+      )}
 
-
-      <div className="board">
-        {LEAD_STATUSES.map((st) => {
-          const items = rows.filter((r) => r.status === st.key);
-          return (
-            <div className="col" key={st.key}>
-              <h3><span>{st.label}</span><span className="sub">{items.length}</span></h3>
-              {items.slice(0, 100).map((c) => (
-                <Link key={c.id} href={`/leads/${c.id}`} className="lead">
-                  <div className="row between">
-                    <span className="nm">{c.name}{c.is_demo && <span className="badge" style={{ marginLeft: 6 }}>Sample</span>}</span>
-                    {c.unread > 0 && <span className="count">{c.unread}</span>}
-                  </div>
-                  <div className="meta">{displayPhone(c.phone) || c.email || 'no contact'}</div>
-                  {(c.service_name || c.quote_cents != null) && (
-                    <div className="meta" style={{ color: 'var(--navy)' }}>{c.service_name || 'Quote'}{c.quote_cents != null ? ` · ${money(c.quote_cents)}` : ''}{c.quote_sent_at ? ' · quote sent' : ''}</div>
-                  )}
-                  <div className="meta">{sourceLabel(c.source)} · {timeAgo(c.created_at)}{c.gclid ? ' · 🎯 Ads' : ''}</div>
-                </Link>
-              ))}
-              {items.length > 100 && <div className="sub">+{items.length - 100} more, use search</div>}
-            </div>
-          );
-        })}
-      </div>
+      <LeadBoard leads={leads} stages={LEAD_STATUSES} focus={stage} />
     </>
   );
 }

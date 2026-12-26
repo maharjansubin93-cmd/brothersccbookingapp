@@ -4,9 +4,18 @@ import { q, one } from '@/lib/db';
 import { ONLINE_SQL } from '@/lib/auth';
 import { config } from '@/lib/config';
 import { money, fmtTime, fmtDate, dayKey, displayPhone, timeAgo } from '@/lib/format';
+import Steam from '@/components/Steam';
+import StatIcon from '@/components/StatIcon';
 import Presence from '@/components/Presence';
 import LeadSourceChart from '@/components/LeadSourceChart';
+import TrendChart from '@/components/TrendChart';
+import Pipeline from '@/components/Pipeline';
 import { PayBadge, LeadStatus, sourceLabel, Flash } from '@/components/ui';
+
+function greeting(timeZone) {
+  const hour = Number(new Intl.DateTimeFormat('en-AU', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+}
 
 export default async function Dashboard({ searchParams }) {
   const sp = await searchParams;
@@ -14,7 +23,7 @@ export default async function Dashboard({ searchParams }) {
   const auth = requireUser();
   auth.catch(() => {});
   const tz = config.timezone;
-  const [stats, upcoming, leads, staff] = await Promise.all([
+  const [stats, upcoming, leads, staff, pipeline] = await Promise.all([
     one(
       `SELECT
          (SELECT count(*)::int FROM bookings WHERE status <> 'cancelled'
@@ -36,22 +45,35 @@ export default async function Dashboard({ searchParams }) {
     ),
     q(`SELECT * FROM customers WHERE status IN ('new','contacted','quoted') ORDER BY created_at DESC LIMIT 8`),
     q(`SELECT u.id, u.name, u.role, u.is_active, u.last_seen_at, ${ONLINE_SQL} AS online FROM users u ORDER BY online DESC, u.name`),
+    q(`SELECT status, count(*)::int AS leads, coalesce(sum(quote_cents),0)::int AS value FROM customers GROUP BY status`),
   ]);
 
   const todayKey = dayKey(new Date());
-  await auth;
+  const user = await auth;
   return (
     <>
-      <div className="pagehead">
-        <div><h1>Dashboard</h1><div className="sub">{fmtDate(new Date())}</div></div>
-      </div>
       <Flash sp={sp} />
+      <div className="hero glow">
+        <Steam />
+        <div className="herotext">
+          <h1>{greeting(tz)}, {user.name.split(' ')[0]}</h1>
+          <div>{fmtDate(new Date())}</div>
+        </div>
+      </div>
 
-      <div className="grid g4" style={{ marginBottom: 16 }}>
-        <div className="card stat"><div className="n">{stats.today}</div><div className="l">Jobs today</div></div>
-        <div className="card stat"><div className="n">{stats.new_leads}</div><div className="l">New leads to contact</div></div>
-        <div className="card stat"><div className="n">{money(stats.owed)}</div><div className="l">Owed on completed jobs</div></div>
-        <div className="card stat"><div className="n">{money(stats.paid_month)}</div><div className="l">Paid this month</div></div>
+      <div className="grid g4 herostats">
+        <div className="card stat blue"><StatIcon name="jobs" /><div className="n">{stats.today}</div><div className="l">Jobs today</div></div>
+        <div className="card stat aqua"><StatIcon name="leads" /><div className="n">{stats.new_leads}</div><div className="l">New leads to contact</div></div>
+        <div className="card stat amber"><StatIcon name="owed" /><div className="n">{money(stats.owed)}</div><div className="l">Owed on completed jobs</div></div>
+        <div className="card stat green"><StatIcon name="paid" /><div className="n">{money(stats.paid_month)}</div><div className="l">Paid this month</div></div>
+      </div>
+
+      <div className="split" style={{ marginBottom: 16 }}>
+        <div className="card"><TrendChart /></div>
+        <div className="card">
+          <div className="row between"><h2>Leads by stage</h2><Link href="/leads" className="sub">Leads board →</Link></div>
+          <Pipeline rows={pipeline} />
+        </div>
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>

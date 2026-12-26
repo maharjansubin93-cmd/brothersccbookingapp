@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { redirect } from 'next/navigation';
 import { config, integrations } from '@/lib/config';
 import Logo from '@/components/Logo';
+import Steam from '@/components/Steam';
 import NoDatabase from '@/components/NoDatabase';
 import { one } from '@/lib/db';
 import { getUser } from '@/lib/auth';
@@ -64,7 +65,8 @@ export default async function LoginPage({ searchParams }) {
   const err = ERRORS[sp?.err];
   return (
     <div className="auth">
-      <section className="auth-brand">
+      <section className="auth-brand glow">
+        <Steam />
         <div className="auth-topbar">#1 rated in Sydney · Carpet cleaning &amp; pest control</div>
         <div className="auth-brand-inner">
           <Logo src={config.logoUrl} className="auth-logo" alt={config.business.name} />

@@ -152,19 +152,32 @@ export async function sendConfirmationAction(fd) {
   go(back, r.type, r.msg);
 }
 
+async function changeStage(user, id, status) {
+  if (!LEAD_STATUSES.some((x) => x.key === status)) return false;
+  const before = await one(`SELECT status FROM customers WHERE id = $1`, [id]);
+  if (!before) return false;
+  await q(`UPDATE customers SET status=$2, updated_at=now() WHERE id=$1`, [id, status]);
+  if (before.status !== status) {
+    const label = (k) => LEAD_STATUSES.find((x) => x.key === k)?.label || k;
+    await logActivity({ customerId: id, userId: user.id, action: 'Stage changed', details: `${label(before.status)} → ${label(status)}` });
+  }
+  return true;
+}
+
 export async function setLeadStatus(fd) {
   const user = await requireUser();
-  const id = n(fd, 'id'), status = s(fd, 'status');
-  if (LEAD_STATUSES.some((x) => x.key === status)) {
-    const before = await one(`SELECT status FROM customers WHERE id = $1`, [id]);
-    await q(`UPDATE customers SET status=$2, updated_at=now() WHERE id=$1`, [id, status]);
-    if (before && before.status !== status) {
-      const label = (k) => LEAD_STATUSES.find((x) => x.key === k)?.label || k;
-      await logActivity({ customerId: id, userId: user.id, action: 'Stage changed', details: `${label(before.status)} → ${label(status)}` });
-    }
-  }
+  const id = n(fd, 'id');
+  await changeStage(user, id, s(fd, 'status'));
   revalidatePath('/leads');
   redirect(s(fd, 'back') || `/leads/${id}`);
+}
+
+// Used by the leads board when a card is dragged (or moved from its menu).
+export async function moveLead(id, status) {
+  const user = await requireUser();
+  const ok = Number.isInteger(id) && (await changeStage(user, id, status));
+  revalidatePath('/leads');
+  return { ok };
 }
 
 export async function addNote(fd) {

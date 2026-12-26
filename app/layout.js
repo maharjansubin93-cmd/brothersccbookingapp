@@ -17,7 +17,11 @@ export default function RootLayout({ children }) {
           href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap"
         />
       </head>
-      <body>{children}</body>
+      <body>
+        {/* Slowly drifting colours behind every page (see "Living colour" in globals.css) */}
+        <div className="sky" aria-hidden="true"><i /><i /><i /></div>
+        {children}
+      </body>
     </html>
   );
 }
