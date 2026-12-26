@@ -274,14 +274,10 @@ textarea.mono { font-family: ui-monospace, Menlo, monospace; font-size: .84rem; 
 .tplitem:hover { background: var(--brand-soft); text-decoration: none; }
 .tplitem.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
 
-/* Loading placeholder (shown instantly while a page loads) */
-.sk { background: linear-gradient(90deg, #e9eef7 0%, #f5f8fd 50%, #e9eef7 100%); background-size: 200% 100%; animation: sk 1.2s ease-in-out infinite; border-radius: 8px; }
-.sk-title { height: 28px; width: 220px; margin-bottom: 22px; }
-.sk-card { display: grid; gap: 10px; }
-.sk-card.tall { gap: 16px; padding: 22px; }
-.sk-line { height: 14px; }
-.sk-line.short { width: 50%; }
-@keyframes sk { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+/* Moving bar while the next page loads */
+.progress { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 50; overflow: hidden; background: rgba(255,255,255,.35); }
+.progress::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, #5fd8e6, transparent); animation: slide 1s linear infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* Lead page: quote → book → confirm steps */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -438,7 +434,6 @@ html { background: var(--bg); }
 .main > * { animation: rise .35s var(--ease) backwards; }
 .main > :nth-child(3) { animation-delay: .04s; }
 .main > :nth-child(4) { animation-delay: .08s; }
-.main > .loading { animation: none; }
 .flash { animation: drop .4s var(--ease) backwards; }
 @keyframes drop { from { opacity: 0; transform: translateY(-12px); } }
 

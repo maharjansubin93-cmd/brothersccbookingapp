@@ -3,6 +3,7 @@ import { requireUser } from '@/lib/auth';
 import { config } from '@/lib/config';
 import { unreadCount } from '@/lib/messaging';
 import Heartbeat from '@/components/Heartbeat';
+import PageProgress from '@/components/PageProgress';
 import NavLink from '@/components/NavLink';
 import { isOwner, roleLabel } from '@/lib/roles';
 import Logo from '@/components/Logo';
@@ -18,6 +19,7 @@ export default async function AppLayout({ children }) {
   return (
     <div className="app">
       <Heartbeat />
+      <PageProgress />
       <header className="topnav">
         <div className="topstrip">
           <span className="strip-title">{config.appName}</span>
