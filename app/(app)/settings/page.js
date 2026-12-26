@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { q } from '@/lib/db';
 import { requireOwner } from '@/lib/auth';
 import { config, integrations } from '@/lib/config';
-import { money, displayPhone } from '@/lib/format';
+import { repliesStatus } from '@/lib/replies';
+import { money, displayPhone, timeAgo } from '@/lib/format';
 import { addGst } from '@/lib/gst';
 import { getSettings } from '@/lib/settings';
 import { getTemplates, DEFAULT_TEMPLATES, TEMPLATE_KINDS, PLACEHOLDERS } from '@/lib/templates';
@@ -70,6 +71,7 @@ export default async function Settings({ searchParams }) {
 
 async function General() {
   const u = config.appUrl;
+  const replies = repliesStatus();
   const [st, biz, cal, demo] = await Promise.all([getSettings(), getBusiness(), gcalState(), demoCount()]);
   return (
     <div className="split">
@@ -78,7 +80,8 @@ async function General() {
         <p className="sub">Keys and passwords are set as environment variables on your host, never in the code. Each feature switches on once its keys are added.</p>
         <div className="list">
           <Check ok={integrations.sms()} label="SMS (TextMagic)" hint={st.sms_from ? `Sending from ${st.sms_from}` : 'TEXTMAGIC_USERNAME, TEXTMAGIC_API_KEY'} />
-          <Check ok={!!config.textmagic.webhookSecret} label="SMS replies (TextMagic callback)" hint="TEXTMAGIC_WEBHOOK_SECRET + callback address below" />
+          <Check ok={integrations.sms() && !!replies && !replies.error} label="SMS replies"
+            hint={!integrations.sms() ? 'Starts once SMS is connected' : replies?.error ? `Couldn’t check for replies: ${replies.error}` : replies ? `Last checked ${timeAgo(replies.at)}. New texts appear in Messages.` : 'Checking for the first time…'} />
           <Check ok={integrations.email()} label="Email (Resend)" hint={config.email.from || 'RESEND_API_KEY, EMAIL_FROM'} />
           <Check ok={integrations.stripe()} label="Card payments (Stripe)" hint="STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET" />
           <Check ok={biz.hasBank} label="Bank transfer details" hint={biz.hasBank ? `${biz.bank_account_name} · BSB ${biz.bank_bsb} · ${biz.bank_account_number}` : 'Add them in Business details'} />
@@ -91,7 +94,7 @@ async function General() {
       <div className="stack">
         <div className="card">
           <h2>Addresses to paste into other services</h2>
-          <div className="field"><label>TextMagic inbound messages callback</label><code>{u}/api/webhooks/textmagic?secret={config.textmagic.webhookSecret ? '•••• (your TEXTMAGIC_WEBHOOK_SECRET)' : 'SET_TEXTMAGIC_WEBHOOK_SECRET'}</code></div>
+          <div className="field"><label>TextMagic inbound messages callback (optional, makes replies instant)</label><code>{u}/api/webhooks/textmagic?secret={config.textmagic.webhookSecret ? '•••• (your TEXTMAGIC_WEBHOOK_SECRET)' : 'SET_TEXTMAGIC_WEBHOOK_SECRET'}</code></div>
           <div className="field"><label>Stripe webhook endpoint</label><code>{u}/api/webhooks/stripe</code></div>
           <div className="field"><label>Google sign-in redirect URI</label><code>{u}/api/auth/google/callback</code></div>
           <div className="field"><label>Google Calendar redirect URI</label><code>{u}/api/google-calendar/callback</code></div>

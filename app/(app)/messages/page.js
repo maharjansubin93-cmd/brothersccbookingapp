@@ -2,6 +2,8 @@ import { requireUser } from '@/lib/auth';
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { fmtDateTime, displayPhone } from '@/lib/format';
+import { pullReplies } from '@/lib/replies';
+import AutoRefresh from '@/components/AutoRefresh';
 import { markAllRead } from '../actions';
 
 export default async function Messages({ searchParams }) {
@@ -9,6 +11,7 @@ export default async function Messages({ searchParams }) {
   const auth = requireUser();
   auth.catch(() => {});
   const sp = await searchParams;
+  pullReplies(); // look for new texts in the background; they show on the next refresh
   const all = sp.view === 'all';
   const rows = await q(
     `SELECT m.*, c.name AS customer_name, u.name AS user_name
@@ -19,6 +22,7 @@ export default async function Messages({ searchParams }) {
   await auth;
   return (
     <>
+      <AutoRefresh />
       <div className="pagehead">
         <div><h1>Messages</h1><div className="sub">Texts to your TextMagic number show here. Open one to reply.</div></div>
         <form action={markAllRead}><button className="btn grey">Mark all read</button></form>

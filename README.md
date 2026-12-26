@@ -125,8 +125,8 @@ as long as that email is on the Staff page.
 Check **Settings → Connections** after each one, then use **Send a test**.
 
 **SMS: TextMagic.** Services → API → create key. Set `TEXTMAGIC_USERNAME`, `TEXTMAGIC_API_KEY`,
-`TEXTMAGIC_FROM` (your number, `614…`). For replies, pick a random `TEXTMAGIC_WEBHOOK_SECRET` and set
-TextMagic → API → Callbacks → Inbound to `https://YOUR-APP/api/webhooks/textmagic?secret=THAT_SECRET`.
+`TEXTMAGIC_FROM` (your number, `614…`). Replies are collected every 30 seconds with the same key.
+Optional, for instant replies: pick a random `TEXTMAGIC_WEBHOOK_SECRET` and set TextMagic → API → Callbacks → Inbound to `https://YOUR-APP/api/webhooks/textmagic?secret=THAT_SECRET`.
 
 **Email: Resend.** Add and verify `brotherscc.com.au` (DNS records), create an API key.
 Set `RESEND_API_KEY` and `EMAIL_FROM` = `Brothers Carpet & Pest <bookings@brotherscc.com.au>`.
