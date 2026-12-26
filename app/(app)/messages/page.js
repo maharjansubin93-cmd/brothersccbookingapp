@@ -34,7 +34,7 @@ export default async function Messages({ searchParams }) {
         <Link href="/messages" className={!all ? 'on' : ''}>Conversations</Link>
         <Link href="/messages?view=all" className={all ? 'on' : ''}>Full history, with emails</Link>
       </div>
-      {!all ? <Messenger initialChats={chats} initialMessages={thread} connected={integrations.sms()} /> : <div className="card" style={{ padding: 0 }}>
+      {!all ? <Messenger serverNow={Date.now()} initialChats={chats} initialMessages={thread} connected={integrations.sms()} /> : <div className="card" style={{ padding: 0 }}>
         <table>
           <thead><tr><th>When</th><th>Customer</th><th>Message</th><th>Channel</th></tr></thead>
           <tbody>

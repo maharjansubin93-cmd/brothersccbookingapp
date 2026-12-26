@@ -16,7 +16,24 @@ function parts(text) {
 
 const initials = (name) => (/[a-z]/i.test(name) ? name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() : '#');
 
-export default function Messenger({ initialChats, initialMessages, connected }) {
+const MIN = 60_000, HOUR = 60 * MIN;
+// "5 min ago" for the last day, then the day or time given.
+function ago(at, now, later) {
+  const ms = Math.max(0, now - at);
+  if (ms < MIN) return 'Just now';
+  if (ms < HOUR) return `${Math.floor(ms / MIN)} min ago`;
+  if (ms < 24 * HOUR) return `${Math.floor(ms / HOUR)} hr ago`;
+  return later;
+}
+
+const FILTERS = [
+  ['all', 'All', () => true],
+  ['unread', 'Unread', (c) => c.unread > 0],
+  ['waiting', 'Needs reply', (c) => c.waiting],
+  ['blocked', 'Blocked', (c) => c.blocked],
+];
+
+export default function Messenger({ serverNow, initialChats, initialMessages, connected }) {
   const router = useRouter();
   const params = useSearchParams();
   const active = params.get('with') || '';
@@ -30,12 +47,20 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
   const [offline, setOffline] = useState(false);
   const [filter, setFilter] = useState('');
   const [picked, setPicked] = useState(null); // someone chosen in "New message" with no texts yet
+  const [show, setShow] = useState('all');
+  const [asking, setAsking] = useState(''); // the number they pressed Block on, until they confirm
+  const [blocking, setBlocking] = useState(false);
+  const [exact, setExact] = useState(null); // the text whose full date and time was tapped
+  const [now, setNow] = useState(serverNow);
+  const skew = useRef(0); // server clock minus this device's clock
   const changes = useRef(0); // goes up on every send, so an older answer never overwrites a newer one
   const box = useRef(null);
   const input = useRef(null);
   const atBottom = useRef(true);
 
   const apply = useCallback((data, phone) => {
+    skew.current = data.now - Date.now();
+    setNow(data.now);
     setChats(data.chats);
     if (phone && data.messages) setThreads((t) => ({ ...t, [phone]: data.messages }));
   }, []);
@@ -69,12 +94,25 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
     return () => { stop = true; ctl.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
   }, [active, apply]);
 
+  // Keep "5 min ago" moving, even when nothing new arrives.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now() + skew.current), 15_000);
+    return () => clearInterval(t);
+  }, []);
+
   // Keep the number on the Messages menu item right.
   const unread = chats.reduce((n, c) => n + c.unread, 0);
   const lastUnread = useRef(unread);
   useEffect(() => {
     if (lastUnread.current !== unread) { lastUnread.current = unread; router.refresh(); }
   }, [unread, router]);
+
+  // Unread count on the browser tab, so new texts are noticed from another tab.
+  useEffect(() => {
+    const plain = () => document.title.replace(/^\(\d+\) /, '');
+    document.title = unread ? `(${unread}) ${plain()}` : plain();
+    return () => { document.title = plain(); };
+  });
 
   // Stay at the newest text, unless they have scrolled up to read older ones.
   const messages = threads[active];
@@ -116,6 +154,24 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
     }
   }
 
+  async function setBlocked(phone, blocked) {
+    changes.current++;
+    setError(null);
+    setBlocking(true);
+    try {
+      const res = await fetch('/api/chats/block', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, blocked }) });
+      const data = await res.json();
+      changes.current++;
+      if (data.chats) apply(data, phone);
+      if (!data.ok) setError({ phone, text: `Couldn’t ${blocked ? 'block' : 'unblock'} this number: ${data.error || 'something went wrong'}` });
+    } catch {
+      setError({ phone, text: 'The connection dropped. Check whether the number shows as blocked, then try again.' });
+    } finally {
+      setBlocking(false);
+      setAsking('');
+    }
+  }
+
   function onKey(e) {
     // Enter sends on a computer; on a phone it starts a new line, and the button sends.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) send(e);
@@ -123,7 +179,10 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
 
   const f = filter.trim().toLowerCase();
   const fd = f.replace(/\D/g, '').replace(/^0/, '');
-  const shown = f ? chats.filter((c) => c.name.toLowerCase().includes(f) || (fd && c.phone.includes(fd))) : chats;
+  const matches = FILTERS.find(([key]) => key === show)[2];
+  const shown = chats.filter((c) => (matches(c) || (show === 'unread' && c.phone === active))
+    && (!f || c.name.toLowerCase().includes(f) || (fd && c.phone.includes(fd))));
+  const lastIn = messages?.findLast((m) => !m.out);
   const chat = chats.find((c) => c.phone === active)
     || (active ? { phone: active, name: picked?.phone === active ? picked.name : `+${active}`, number: picked?.phone === active ? picked.number : '' } : null);
 
@@ -134,17 +193,24 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
           <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search name or number" aria-label="Search conversations" />
           <button type="button" className="btn sm" onClick={() => go('?new=1')}>+ New</button>
         </div>
+        <div className="chatfilters">
+          {FILTERS.map(([key, label, test]) => {
+            const n = key === 'all' ? 0 : chats.filter(test).length;
+            if (key === 'blocked' && !n && show !== key) return null;
+            return <button type="button" key={key} className={show === key ? 'on' : ''} aria-pressed={show === key} onClick={() => setShow(key)}>{label}{n > 0 && <span className={key === 'unread' ? 'count' : 'n'}>{n}</span>}</button>;
+          })}
+        </div>
         <div className="chatrows">
           {shown.map((c) => (
             <button type="button" key={c.phone} className={`chatrow ${c.phone === active ? 'on' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => open(c.phone)}>
               <span className="avatar" aria-hidden="true">{initials(c.name)}</span>
               <span className="chatrow-main">
-                <span className="chatrow-top"><strong>{c.name}</strong><time>{c.when}</time></span>
-                <span className="chatrow-bottom"><span>{c.failed ? '⚠ Not sent · ' : ''}{c.preview}</span>{c.unread > 0 && <span className="count">{c.unread}</span>}</span>
+                <span className="chatrow-top"><strong>{c.name}</strong><time title={c.exact}>{ago(c.at, now, c.day)}</time></span>
+                <span className="chatrow-bottom"><span>{c.blocked ? 'Blocked · ' : ''}{c.failed ? '⚠ Not sent · ' : ''}{c.preview}</span>{c.unread > 0 && <span className="count">{c.unread}</span>}</span>
               </span>
             </button>
           ))}
-          {!shown.length && <div className="empty chat-empty">{f ? 'No conversation matches.' : 'No texts yet. Press “+ New” to send one.'}</div>}
+          {!shown.length && <div className="empty chat-empty">{f ? 'No conversation matches.' : show === 'unread' ? 'Nothing unread.' : show === 'waiting' ? 'Every text has been answered.' : show === 'blocked' ? 'No blocked numbers.' : 'No texts yet. Press “+ New” to send one.'}</div>}
         </div>
       </aside>
 
@@ -156,7 +222,8 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
             <header className="chat-head">
               <button type="button" className="chat-back" onClick={() => go('')} aria-label="Back to conversations">←</button>
               <span className="avatar" aria-hidden="true">{initials(chat.name)}</span>
-              <div className="chat-who"><strong>{chat.name}</strong><span className="sub">{chat.technician ? 'Technician · ' : ''}{chat.number !== chat.name ? chat.number : 'Not saved as a customer'}</span></div>
+              <div className="chat-who"><strong>{chat.name}</strong><span className="sub">{chat.technician ? 'Technician · ' : ''}{chat.number !== chat.name ? chat.number : 'Not saved as a customer'}{lastIn && ` · last text ${ago(lastIn.at, now, lastIn.day).replace(/^(Just|Yes)/, (w) => w.toLowerCase())}`}</span></div>
+              {!chat.blocked && <button type="button" className="btn grey sm" disabled={!connected || blocking} onClick={() => setAsking(active)}>Block</button>}
               {chat.customerId && <Link href={`/leads/${chat.customerId}`} className="btn ghost sm">Customer</Link>}
             </header>
             <div className="chat-body" ref={box} aria-live="polite"
@@ -166,8 +233,11 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
               {messages?.map((m, i) => (
                 <div key={m.id} className="bubble-wrap">
                   {m.day !== messages[i - 1]?.day && <div className="chat-day">{m.day}</div>}
-                  <div className={`bubble ${m.out ? 'out' : 'in'} ${m.error ? 'bad' : ''}`}>{m.body}</div>
-                  <div className={`bubble-meta ${m.out ? 'out' : ''}`}>{m.by ? `${m.by} · ` : ''}{m.time}{m.error && <span className="bad"> · Not sent: {m.error}</span>}</div>
+                  <div className={`bubble ${m.out ? 'out' : 'in'} ${m.error || m.delivery === 'failed' ? 'bad' : ''}`}>{m.body}</div>
+                  <div className={`bubble-meta ${m.out ? 'out' : ''}`}>{m.by ? `${m.by} · ` : ''}
+                    <button type="button" className="when" title={m.exact} onClick={() => setExact(exact === m.id ? null : m.id)}>{exact === m.id ? m.exact : ago(m.at, now, m.time)}</button>
+                    {m.out && !m.error && (m.delivery === 'failed' ? <span className="bad"> · Not delivered</span> : m.delivery === 'delivered' ? <span className="ok"> · ✓ Delivered</span> : ' · Sent')}
+                    {m.error && <span className="bad"> · Not sent: {m.error}</span>}</div>
                 </div>
               ))}
               {sending?.phone === active && (
@@ -175,12 +245,24 @@ export default function Messenger({ initialChats, initialMessages, connected }) 
               )}
             </div>
             {error?.phone === active && <div className="chat-error" role="alert">{error.text}</div>}
-            <form className="chat-write" onSubmit={send}>
+            {asking === active && !chat.blocked && (
+              <div className="chat-ask" role="alertdialog" aria-label="Block this number">
+                <span><strong>Block {chat.name}?</strong> They can’t text you, and the app won’t text them, including booking reminders. It’s blocked in TextMagic too. You can unblock them any time.</span>
+                <div className="row"><button type="button" className="btn danger sm" disabled={blocking} onClick={() => setBlocked(active, true)}>{blocking ? 'Blocking…' : 'Block number'}</button>
+                  <button type="button" className="btn grey sm" disabled={blocking} onClick={() => setAsking('')}>Cancel</button></div>
+              </div>
+            )}
+            {chat.blocked ? (
+              <div className="chat-ask">
+                <span><strong>This number is blocked</strong>{chat.blockedBy ? ` by ${chat.blockedBy}` : ''}. No texts are sent or received.</span>
+                <button type="button" className="btn grey sm" disabled={!connected || blocking} onClick={() => setBlocked(active, false)}>{blocking ? 'Unblocking…' : 'Unblock'}</button>
+              </div>
+            ) : <form className="chat-write" onSubmit={send}>
               <textarea ref={input} rows={1} value={draft} maxLength={900} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey}
                 placeholder={connected ? 'Type a text…' : 'Connect TextMagic in Settings first'} aria-label="Message" disabled={!connected} />
               <button className="btn" disabled={!connected || !draft.trim() || !!sending}>Send</button>
               {draft.length > 100 && <span className="sub chat-count">{draft.length} characters · {parts(draft)} {parts(draft) === 1 ? 'text' : 'texts'}</span>}
-            </form>
+            </form>}
           </>
         )}
         {offline && <div className="chat-error" role="status">Can’t reach the app right now. Trying again…</div>}

@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getUser } from '@/lib/auth';
+import { syncBlocked } from '@/lib/blocks';
 import { q } from '@/lib/db';
 import { chatMessages, customerByPhone, findPeople, listChats, markChatRead } from '@/lib/chats';
 import { normalisePhone } from '@/lib/format';
 import { sendSms } from '@/lib/messaging';
-import { pullReplies } from '@/lib/replies';
+import { checkDeliveries, pullReplies } from '@/lib/replies';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,11 +24,13 @@ export async function GET(req) {
   let timer;
   await Promise.race([pullReplies(), new Promise((r) => { timer = setTimeout(r, 2500); })]);
   clearTimeout(timer);
+  checkDeliveries(); // these two run in the background and show on the next look
+  syncBlocked();
 
   const phone = normalisePhone(p.get('with'));
   if (phone) await markChatRead(phone);
   const [chats, messages] = await Promise.all([listChats(), phone ? chatMessages(phone) : null]);
-  return NextResponse.json({ chats, messages });
+  return NextResponse.json({ now: Date.now(), chats, messages });
 }
 
 // Sends one text: { to, body }.
@@ -45,5 +48,5 @@ export async function POST(req) {
   const r = await sendSms({ customerId: customer?.id, to: phone, body, userId: user.id });
   if (r.ok && customer?.status === 'new') await q(`UPDATE customers SET status = 'contacted', updated_at = now() WHERE id = $1`, [customer.id]);
   const [chats, messages] = await Promise.all([listChats(), chatMessages(phone)]);
-  return NextResponse.json({ ok: r.ok, error: r.ok ? null : r.error, chats, messages });
+  return NextResponse.json({ ok: r.ok, error: r.ok ? null : r.error, now: Date.now(), chats, messages });
 }

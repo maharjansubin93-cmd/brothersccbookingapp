@@ -562,7 +562,7 @@ tbody tr { transition: background-color .15s; }
 @media (max-width: 900px) { .card:has(> table) { overflow-x: auto; } }
 
 /* Messages: conversations on the left, the open one on the right */
-.messenger { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: calc(100dvh - 270px); min-height: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: 0 1px 2px rgba(14, 22, 33, .04); }
+.messenger { display: grid; grid-template-columns: 372px minmax(0, 1fr); height: calc(100dvh - 270px); min-height: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: 0 1px 2px rgba(14, 22, 33, .04); }
 .chatlist { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .chatlist-top { display: flex; gap: 8px; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
 .chatlist-top input { padding: 8px 12px; min-width: 0; }
@@ -620,3 +620,22 @@ tbody tr { transition: background-color .15s; }
   .main:has(> .messenger.open) { padding: 10px; }
   .messenger.open { height: calc(100dvh - 142px); min-height: 320px; }
 }
+.chatfilters { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.chatfilters button { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 30px; padding: 5px 12px; font: inherit; font-size: .8rem; cursor: pointer; white-space: nowrap; }
+.chatfilters button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.when { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.when:hover { text-decoration: underline; }
+.bubble-meta .ok { color: #15803d; }
+.chatfilters { flex-wrap: wrap; }
+.chat-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; background: #fff; border-top: 1px solid var(--line); font-size: .88rem; }
+.chat-ask > span { flex: 1 1 260px; }
+.chatfilters { gap: 5px; }
+.chatfilters button { padding: 5px 9px; }
+.chatfilters .n, .chatfilters .count { margin-left: 5px; }
+.chatfilters .n { opacity: .65; }
+/* Unread conversations stand out; read ones keep the plain look */
+.chatrow.unread { background: #eaf2ff; box-shadow: inset 4px 0 0 var(--brand); }
+.chatrow.unread:hover { background: #dfebff; }
+.chatrow.unread time { color: var(--brand); font-weight: 600; }
+.chat-who .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .chat-head { padding: 10px 12px; gap: 8px; } .chat-head .avatar { display: none; } }
