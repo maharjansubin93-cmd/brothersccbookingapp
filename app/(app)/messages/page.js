@@ -1,9 +1,10 @@
 import { requireUser } from '@/lib/auth';
 import Link from 'next/link';
 import { q } from '@/lib/db';
-import { fmtDateTime, displayPhone } from '@/lib/format';
-import { pullReplies } from '@/lib/replies';
-import AutoRefresh from '@/components/AutoRefresh';
+import { fmtDateTime, displayPhone, normalisePhone } from '@/lib/format';
+import { integrations } from '@/lib/config';
+import { chatMessages, listChats } from '@/lib/chats';
+import Messenger from '@/components/Messenger';
 import { markAllRead } from '../actions';
 
 export default async function Messages({ searchParams }) {
@@ -11,27 +12,29 @@ export default async function Messages({ searchParams }) {
   const auth = requireUser();
   auth.catch(() => {});
   const sp = await searchParams;
-  pullReplies(); // look for new texts in the background; they show on the next refresh
   const all = sp.view === 'all';
-  const rows = await q(
-    `SELECT m.*, c.name AS customer_name, u.name AS user_name
-       FROM messages m LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN users u ON u.id = m.sent_by
-      ${all ? '' : `WHERE m.direction = 'in'`}
-      ORDER BY m.created_at DESC LIMIT 200`
-  );
+  const phone = normalisePhone(typeof sp.with === 'string' ? sp.with : '');
+  const [chats, thread, rows] = await Promise.all([
+    all ? [] : listChats(),
+    all || !phone ? null : chatMessages(phone),
+    all ? q(
+      `SELECT m.*, c.name AS customer_name, u.name AS user_name
+         FROM messages m LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN users u ON u.id = m.sent_by
+        ORDER BY m.created_at DESC LIMIT 200`
+    ) : [],
+  ]);
   await auth;
   return (
     <>
-      <AutoRefresh />
       <div className="pagehead">
-        <div><h1>Messages</h1><div className="sub">Texts to your TextMagic number show here. Open one to reply.</div></div>
+        <div><h1>Messages</h1><div className="sub">Text customers from your TextMagic number. New texts appear by themselves.</div></div>
         <form action={markAllRead}><button className="btn grey">Mark all read</button></form>
       </div>
       <div className="tabs">
-        <Link href="/messages" className={!all ? 'on' : ''}>Inbox (replies)</Link>
-        <Link href="/messages?view=all" className={all ? 'on' : ''}>Everything sent &amp; received</Link>
+        <Link href="/messages" className={!all ? 'on' : ''}>Conversations</Link>
+        <Link href="/messages?view=all" className={all ? 'on' : ''}>Full history, with emails</Link>
       </div>
-      <div className="card" style={{ padding: 0 }}>
+      {!all ? <Messenger initialChats={chats} initialMessages={thread} connected={integrations.sms()} /> : <div className="card" style={{ padding: 0 }}>
         <table>
           <thead><tr><th>When</th><th>Customer</th><th>Message</th><th>Channel</th></tr></thead>
           <tbody>
@@ -56,7 +59,7 @@ export default async function Messages({ searchParams }) {
           </tbody>
         </table>
         {!rows.length && <div className="empty" style={{ padding: 16 }}>No messages yet.</div>}
-      </div>
+      </div>}
     </>
   );
 }
